@@ -1,0 +1,29 @@
+universe = vanilla
+notification = Never
+ctrl = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor
+folder = /sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29/$(sample)/merge/$(tag)
+initialdir = $(folder)
+executable = $(ctrl)/merge/merge_channel_roots.sh
+arguments = $(sample) $(channel) $(tag)
+should_transfer_files = YES
+when_to_transfer_output = ON_EXIT
+transfer_output_files = ""
+request_cpus = 1
+request_memory = 4500MB
+retry_request_memory_increase = RequestMemory + 1536
+retry_request_memory_max = 12000MB
+request_disk = 4000MB
+priority = 22
+job_lease_duration = 3600
+kill_sig = SIGTERM
+periodic_hold = (JobStatus == 2) && (JobCurrentStartDate > 0) && (time() - JobCurrentStartDate > 40000)
+on_exit_hold = (ExitBySignal == True) || (ExitCode != 0)
+output = $(folder)/log/$(channel)-$(Cluster).$(Process).out
+error = $(folder)/log/$(channel)-$(Cluster).$(Process).err
+log = /tmp/lfjet-xyu3-merge29-$(sample)-$(tag)-$(Cluster).log
++LFJetCampaign = "LFJet-merge-run29"
++LFJetSample = "$(sample)"
++LFJetChannel = "$(channel)"
++LFJetTag = "$(tag)"
+queue channel from $(ctrl)/merge/channels.txt
+

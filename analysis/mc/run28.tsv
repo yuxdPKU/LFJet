@@ -1,0 +1,6 @@
+# sample  sigma_pb  truth_min  truth_max_exclusive  preliminary_raw_max  nominal
+MB        4.1970e10 0          7                    14                   1
+Jet5GeV   1.3878e8  7          14                   24                   1
+Jet8GeV   1.3013e7  0          inf                  -                    0
+Jet12GeV  1.4903e6  14         21                   -                    1
+Jet20GeV  6.2623e4  21         32                   59                   1

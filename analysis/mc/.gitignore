@@ -1,0 +1,7 @@
+/scan
+/lfjet_mc
+/test_scan
+/test_tables
+/*.o
+/*.d
+/__pycache__/

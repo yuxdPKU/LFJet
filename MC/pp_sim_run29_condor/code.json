@@ -1,0 +1,19 @@
+{
+  "code_digest": "c3557b183245b8a8fc1ca7fd493e5e583db09cb1e77854e383f91a8466d2f55b",
+  "code_sha256": {
+    "macro/Fun4All_LF_jet_sim_run29.C": "5261879554f20d218986f734eebfba4fee8181ab899c39eaf13ca8dbc82ed2f8",
+    "macro/KFParticle_selections.C": "b178bf39defd7a29b441651224c8a366eea627597d8af5fe97221e8c4f0032bb",
+    "lib/libLFJetReco.so": "497acaab72366c83beaf971810d2ebb8625e9d3e0d57a5846fc95dcb4e29af74",
+    "lib/libLFJetMCWriters.so": "5cd338f4024b295cdf7b1da98ebf2595f50e36d3366cbaf1d65426c0f2da547a",
+    "lib/libLFJetVertexSelection.so": "19e0c385b3ba4ae14fb88eaa19d8702742feee5a1149c02fbfc255efd2a6f57d",
+    "include/lfjet/LFJetGlobalVertexReco.h": "f12127fd399df98db48935a467747c40ce8aac3cd85581d0a8789e4c124f8084",
+    "include/lfjet/LFJetVertexSelection.h": "7c53e38e47c8516e834c51d26c2a292b2b81c0dd8d1b1133d0017bde82b30c59",
+    "include/lfjet/caloTreeGen.h": "96cd8c8640c73834b00843fdece2fa0845dd636a84a63a7061a7368cfec79cf2",
+    "include/lfjet/JESMCTreeGen.h": "e17b19c85fda2322b786fead30b97f07409a698505826e61605c350891dfcf8c",
+    "include/lfjet/LFJetMCEventKey.h": "8948aa5b9e0d6ce60bf42afd72d0e3adb8df7604fe75469930ef1a2dfdebcb97",
+    "include/lfjet/LFJetMCTruthWriter.h": "6f0f9ba9a6e072fa361b8f1eeaa254c068251f1be257d12c46f08473574cc446",
+    "include/lfjet/LFJetMCTrackMatchWriter.h": "452423f38135bf5a31f0fd6383880e6c05bf32c0f4eb67434dabe78db60772f9"
+  },
+  "worker": "e5502d2e2aa3eb4c83dfe821640d48a1cb6b4fa38d6fad6262f9e34da2572950",
+  "job": "eeb99bac249ab110f054df1e6a572bd35529f91c3e846081e13a1000ae9ec0a9"
+}

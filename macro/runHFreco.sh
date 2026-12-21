@@ -1,0 +1,56 @@
+#!/bin/bash
+
+source /opt/sphenix/core/bin/sphenix_setup.sh -n new 
+
+export USER="$(id -u -n)"
+export LOGNAME=${USER}
+export HOME=/sphenix/u/${LOGNAME}
+
+# uncomment for local development
+#export SPHENIX=${HOME}/sPHENIX
+#export MYINSTALL=$SPHENIX/install
+export MYINSTALL=${HOME}/install
+export LD_LIBRARY_PATH=$MYINSTALL/lib:$LD_LIBRARY_PATH
+export ROOT_INCLUDE_PATH=$MYINSTALL/include:$ROOT_INCLUDE_PATH
+export PATH="$HOME/.local/bin:$PATH"
+
+source /opt/sphenix/core/bin/setup_local.sh $MYINSTALL
+
+if (( $# != 7 )); then
+  echo "Usage: $0 EVENTS TRACK SEED OUTDIR USE_JETCALO USE_CALOFITTING SKIP" >&2
+  exit 2
+fi
+
+nEvents=$1
+trackInput=$2
+seedInput=$3
+outDir=$4
+use_jetcalo=$5
+use_calofitting=$6
+nSkip=$7
+
+if [[ -z "$trackInput" || -z "$seedInput" ]]; then
+  echo "Track and Seed input paths are required." >&2
+  exit 2
+fi
+if [[ "$trackInput" != /* ]]; then
+  trackInput="$PWD/$trackInput"
+fi
+if [[ "$seedInput" != /* ]]; then
+  seedInput="$PWD/$seedInput"
+fi
+
+if [[ -z "${_CONDOR_SCRATCH_DIR:-}" || ! -d "$_CONDOR_SCRATCH_DIR" ]]; then
+  echo "Condor scratch directory is not set." >&2
+  exit 1
+fi
+thisScript=$(readlink -f -- "${BASH_SOURCE[0]}") || exit 1
+thisDir=$(dirname -- "$thisScript")
+cd -- "$_CONDOR_SCRATCH_DIR" || exit 1
+rsync -av "$thisDir"/* . || exit 1
+
+echo "Running $thisScript $*"
+root.exe -q -b "Fun4All_LF_jet.C($nEvents,\"$trackInput\",\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$nSkip)"
+rootStatus=$?
+echo "Script done"
+exit "$rootStatus"

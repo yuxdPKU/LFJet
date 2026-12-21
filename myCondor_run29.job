@@ -1,0 +1,33 @@
+# Run from MC/pp_sim_run29_condor/campaign.py. One item is one Run 29 segment.
+universe           = vanilla
+notification       = Never
+initialdir         = /sphenix/user/xyu3/LFJet
+control            = $(initialdir)/MC/pp_sim_run29_condor
+executable         = $(control)/run_segment.py
+outputBase         = /sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29
+arguments          = --macro-dir $(control)/macro --expected-code $(codeDigest) --output-base $(outputBase) --sample $(sample) --segment $(segment) --g4 $(g4) --calo $(calo) --truth $(truth) --mbd $(mbd) --trkr $(trkr) --hittruth $(hittruth) --events 1000 --timeout 32400
+
+should_transfer_files   = YES
+when_to_transfer_output = ON_EXIT
+transfer_output_files   = ""
+request_cpus       = 1
+request_memory     = 4608MB
+retry_request_memory_increase = RequestMemory + 1024
+retry_request_memory_max = 12000MB
+request_disk       = 4000MB
+priority           = 20
+job_lease_duration = 3600
+kill_sig           = SIGTERM
+periodic_hold      = (JobStatus == 2) && (JobCurrentStartDate > 0) && (time() - JobCurrentStartDate > 36000)
+periodic_hold_reason = "LFJet Run 29 segment exceeded 10 hours"
+
+output             = $(control)/logs/$(submitNode)/$(sample)-$(segment)-$(ClusterId).$(ProcId).out
+error              = $(control)/logs/$(submitNode)/$(sample)-$(segment)-$(ClusterId).$(ProcId).err
+log                = /tmp/lfjet-xyu3-run29-$(submitNode)-$(ClusterId).log
++LFJetCampaign     = "LFJet-pp-run29"
++LFJetSample       = "$(sample)"
++LFJetSegment      = $(segment)
++LFJetSubmitNode   = "$(submitNode)"
++LFJetCode         = "$(codeDigest)"
+
+queue segment,g4,calo,truth,mbd,trkr,hittruth from $(optionsFile)
