@@ -1,12 +1,12 @@
-# Run 28 MC 合并、匹配与修正代码审核
+# Run 28 MC merging, matching and corrections
 
-本文对应 `/sphenix/user/xyu3/LFJet/analysis`。建议先在 ROOT 里打开第 1 节的样例，对照第 4 节中的两个 Kshort，再顺着代码查分母和分子。这里所有的输出路径和新命令都只用于 MC。
+Run the examples from `/sphenix/user/xyu3/LFJet/analysis`. Open the ROOT sample in section 1, inspect the two K⁰ₛ examples in section 4 and follow the code to the numerators and denominators. All output paths and new commands in this guide apply to MC only.
 
-## 1. 先看一个实际事例
+## 1. Inspect a simulated event
 
-五个样本各有一份取自真实模拟分段 000000、000001 的小文件。每份文件包含 2,000 个输入事例。它们保存在独立的 `match/preview/` 子目录，正式扫描只读取 `match/` 本层符合命名规则的 ROOT 文件。
+Each of the five samples has a small preview file built from production segments 000000 and 000001, with 2,000 input events per file. The previews live under `match/preview/`. A production scan reads only ROOT files in the top level of `match/` that match the naming convention.
 
-在有进程组超时保护的 ROOT 会话内执行
+Run the following in a ROOT session with a process-group timeout.
 
 ```cpp
 auto f = TFile::Open("/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28/Jet8GeV/match/preview/matched_000000_000001.root");
@@ -23,125 +23,125 @@ v->Scan("daughter_id[0]:daughter_id[1]:reco_id[0]:reco_id[1]:truth_dr:reco_dr",
 os->Scan("segment:event:pdg:id[0]:id[1]:mass:region:selected","segment==0 && event==583");
 ```
 
-一个事例可以有多行 V0 和多行重建候选。不能按三棵树的 entry 序号一对一关联。先看文件中的 `lfmc_match_sample`，再使用 `run, segment, event`。识别 truth 母粒子时还要加 `mother_id`。同一事例里不同质量假设还要比较 PDG 和轨迹对。
+One event can have several V⁰ rows and several reconstructed candidates. The three tree entry numbers do not identify the same event. Read `lfmc_match_sample` from the file first, then join on `run, segment, event`. Add `mother_id` to identify a truth parent. To distinguish mass hypotheses within an event, compare the PDG code and track pair.
 
-## 2. 文件之间的调用关系
+## 2. Data flow and source files
 
 ```text
 pp_sim_run28/<sample>/
-  <channel>/*.root              每个通道按段号命名的正式文件
-  manifests/<segment>.json     原始完成标记，段号六位
-  <segment>/<channel>/*.root    兼容尚未整理的原始输出
+  <channel>/*.root              Published files named by segment
+  manifests/<segment>.json     Original completion marker with six-digit segment ID
+  <segment>/<channel>/*.root    Legacy segment layout
               │
-              ├── merge/segments.jsonl    按段号保存完整的原始完成记录
+              ├── merge/segments.jsonl    Complete records in segment order
               └── merge/all_<channel>_28.root × 7
                            │
             mc/reader.cc · MergedReader::read
                            │
     truth_jet ─┐           │        ┌─ jettree
-    truth_v0 ──┼─ 匹配同一事例 ──────┼─ ππ、pπ 的 DecayTree
-    TrackTruthMatches ─────┘        └─ HepMC、DecayFinder 做 QA
+    truth_v0 ──┼─ same-event join ───┼─ DecayTree for ππ and pπ
+    TrackTruthMatches ─────┘        └─ HepMC and DecayFinder QA
                            │
              matching/mc_event.h · match_event
                            │
               mc/match_io.cc · MatchWriter
                            │
    match/matched_000000_000499.root
-        ├── match_events   事例级分母和两套参考 jet
-        ├── matched_v0     truth 母粒子、来源、匹配和重建结果
-        └── reco_os        不依赖 truth 匹配的 OS 候选
+        ├── match_events   Event denominator and both reference jets
+        ├── matched_v0     Truth parents, origins, track matches and reco results
+        └── reco_os        OS candidates independent of truth matching
                            │
           mc/analysis.h · analyze_match
                            │
         mc/summarize.cc · summarize / add_closure
                            │
-      接受度、tracking、selection、feed-down、响应和 closure
+      Acceptance, tracking, selection, feed-down, response and closure
 ```
 
-推荐阅读顺序如下。行号对应本次交付，修改后以函数名为准。
+The table follows the suggested reading order. Line numbers refer to the original review. Use the function names if the code has changed.
 
-| 源文件 | 入口 | 审核重点 |
+| Source | Entry point | What to check |
 |---|---|---|
-| [mc/workflow.sh](../mc/workflow.sh)、[mc/main.cc](../mc/main.cc) | match、from-match | 环境、输入模式和输出位置 |
-| [mc/reader.cc](../mc/reader.cc) | MergedReader::read、read_segment | 按段号取范围，确认事例来自同一段 |
-| [matching/build_mc_matches.cc](build_mc_matches.cc) | build_blocks 第 66 行、scan_matches 第 132 行 | 每段 1,000 事例，文件分块、去重和重读校验 |
-| [matching/mc_event.h](mc_event.h) | reference、cone、match_event 第 54 行 | 参考 jet、JC/PC、双轨与候选关联、保留哪些母粒子 |
-| [tracking_efficiency/matching.h](../tracking_efficiency/matching.h) | track_pairs | 对每对真值 daughter 枚举满足权重条件的不同 reco ID |
-| [selection_efficiency/selection.h](../selection_efficiency/selection.h) | score、select | BC0、硅命中、质量假设、两轨和共同母粒子、去重 |
-| [mc/match_io.h](../mc/match_io.h)、[mc/match_io.cc](../mc/match_io.cc) | bind_event、bind_v0、bind_os、read_match | 小树的分支和读回完整性 |
-| [mc/analysis.h](../mc/analysis.h) | analyze_match 第 59 行 | 输入曝光、样本拼接、按 truth 与 reco 分箱 |
-| [geometric_acceptance/acceptance.h](../geometric_acceptance/acceptance.h)、[feed_down/origin.h](../feed_down/origin.h) | accepted、origin | 角接受度和 primary、Ξ 来源定义 |
-| [mc/run.cc](../mc/run.cc)、[mc/summarize.cc](../mc/summarize.cc) | publish_counts、measures、add_closure | 截面权重、分子分母、闭合检查 |
-| [closure/fit_mass.C](../closure/fit_mass.C)、[ratio/apply_mc.C](../ratio/apply_mc.C) | fit_mass、apply_mc | OS 质量拟合、分支比、PC 扣除和最终比值 |
+| [mc/workflow.sh](../mc/workflow.sh), [mc/main.cc](../mc/main.cc) | `match`, `from-match` | Environment, input mode and output location |
+| [mc/reader.cc](../mc/reader.cc) | `MergedReader::read`, `read_segment` | Select the entry range for each segment and check the event origin. |
+| [matching/build_mc_matches.cc](build_mc_matches.cc) | `build_blocks` (line 66), `scan_matches` (line 132) | Check 1,000 events per segment, block boundaries, duplicates and readback. |
+| [matching/mc_event.h](mc_event.h) | `reference`, `cone`, `match_event` (line 54) | Identify reference jets, JC/PC assignment, track and candidate associations, and retained parents. |
+| [tracking_efficiency/matching.h](../tracking_efficiency/matching.h) | `track_pairs` | Enumerate distinct reco IDs that pass the weight threshold for each pair of truth daughters. |
+| [selection_efficiency/selection.h](../selection_efficiency/selection.h) | `score`, `select` | Check BC0, silicon hits, mass hypotheses, common parentage and deduplication. |
+| [mc/match_io.h](../mc/match_io.h), [mc/match_io.cc](../mc/match_io.cc) | `bind_event`, `bind_v0`, `bind_os`, `read_match` | Verify branches and readback integrity for the compact trees. |
+| [mc/analysis.h](../mc/analysis.h) | `analyze_match` (line 59) | Trace input exposure, stitching and the choice of truth or reco bins. |
+| [geometric_acceptance/acceptance.h](../geometric_acceptance/acceptance.h), [feed_down/origin.h](../feed_down/origin.h) | `accepted`, `origin` | Review daughter angular acceptance and primary and Ξ source definitions. |
+| [mc/run.cc](../mc/run.cc), [mc/summarize.cc](../mc/summarize.cc) | `publish_counts`, `measures`, `add_closure` | Check cross-section weights, numerators, denominators and closure. |
+| [closure/fit_mass.C](../closure/fit_mass.C), [ratio/apply_mc.C](../ratio/apply_mc.C) | `fit_mass`, `apply_mc` | Inspect OS mass fits, branching fractions, PC subtraction and the final ratio. |
 
-## 3. 合并为什么需要保留 segment
+## 3. Why the merge preserves segment IDs
 
-例如，第 0 段的 event 583 和第 1 段的 event 583，可能都有 `run=28`。原本 `jettree` 的 `run_id,event_id` 和 `DecayTree` 的 `runNumber,eventNumber` 无法单独区分它们。仅把同名树接在一起会丢失原文件携带的段号。
+Event 583 in segment 0 and event 583 in segment 1 can both have `run=28`. Neither `run_id,event_id` in `jettree` nor `runNumber,eventNumber` in `DecayTree` distinguishes them. Concatenating trees would lose the segment identifier carried by the input filename.
 
-每个样本 `merge/` 里的 `run28_merge.cc` 校验生产摘要、样本、段号、事件数、文件名及大小。`merge_trees.h` 按段号顺序复制 TTree，逐棵树核对分支结构与条目数。合并程序为缺少段号的树补写 `Int_t segment`，检查原有 truth 分支，并写入 `LFJetSegments`。
+In each sample’s `merge/` directory, `run28_merge.cc` validates the production digest, sample, segment, event count, filenames and sizes. `merge_trees.h` copies TTrees in segment order, checking branch structure and entry counts for each tree. The merger adds an `Int_t segment` branch where necessary, checks existing truth branches and writes `LFJetSegments`.
 
-| 元数据 | 含义 |
+| Metadata | Meaning |
 |---|---|
-| LFJetSample、LFJetCode | 样本名与生产代码摘要 |
-| segment、events | 本段段号和输入事例数 |
-| first_truth_jet、count_truth_jet | 本段 truth_jet 从哪个条目开始，共多少行 |
-| first_truth_v0、count_truth_v0 | 本段 truth_v0 自己的条目范围 |
-| first_DecayTree、count_DecayTree | 对应 KFP 通道自己的条目范围，允许长度为 0 |
+| `LFJetSample`, `LFJetCode` | Sample and production code digest |
+| `segment`, `events` | Segment ID and number of input events |
+| `first_truth_jet`, `count_truth_jet` | First entry and row count for this segment in `truth_jet` |
+| `first_truth_v0`, `count_truth_v0` | Independent range in `truth_v0` |
+| `first_DecayTree`, `count_DecayTree` | Range in the corresponding KFParticle channel, possibly empty |
 
-例如某段有 1,000 个输入事例、791 个目标 truth V0、9 个 ππ OS 候选时，三棵树分别推进 1,000、791、9 行。绝不能对所有树统一使用 `segment × 1000` 作为起点。Jet 事例缺失也不会缩小 truth 事例分母。
+For a segment with 1,000 input events, 791 target truth V⁰s and 9 OS ππ candidates, the three trees advance by 1,000, 791 and 9 rows, respectively. Never use `segment × 1000` as a common starting offset. A missing jet event does not reduce the truth event denominator.
 
-`MergedReader` 打开 mctruth、mc_track_match、jet_reco、pipi_reco、ppi_reco 共五个合并文件，读一次索引，按需访问每段。两个同号文件也合并，留给同号本底研究，目前不用于 OS 质量拟合。没有候选的通道按原始成功记录处理，不能简单按文件大小过滤。
+`MergedReader` opens five merged files (`mctruth`, `mc_track_match`, `jet_reco`, `pipi_reco`, `ppi_reco`), reads the index once and accesses segments on demand. The merger also retains the two like-sign files for background studies. The current OS fits do not use them. For channels with no candidates, consult the original success record rather than filtering by file size.
 
-## 4. 从 truth 母粒子到重建候选
+## 4. From a truth parent to a reconstructed candidate
 
-### 4.1 选 jet 和分区域
+### 4.1 Reference jets and cone assignment
 
-truth、reco 独立选择参考 jet。用 [include/jet_mass_spectra.h](../include/jet_mass_spectra.h) 中的 `pc_reference_jet` 和 `jet_region` 复用数据拟合定义。要求 E>0、pT>5 GeV/c、角度有效。reco 用校准后 pT。选最高 pT 合格 jet，要求 |ηjet|+0.4≤1.1。任一 PC 与其他合格 jet 相距小于 0.8 时，这一层整组锥被 veto。该选择在两层独立进行，参考轴有可能来自不同的 jet。
+Select reference jets independently at truth and reco level. The functions `pc_reference_jet` and `jet_region` in [include/jet_mass_spectra.h](../include/jet_mass_spectra.h) use the same definitions as the data fits. Require positive energy, pₜ > 5 GeV/c and finite angles. Use calibrated pₜ for reconstructed jets. Select the highest-pₜ eligible jet, then require |ηjet| + 0.4 ≤ 1.1. If either PC lies within 0.8 of another eligible jet, veto the cone set at that level. The truth and reco reference axes can correspond to different jets.
 
-计算母粒子与参考轴的 Δη 和折回到 [−π,π) 的 Δφ。JC 半径与 PC 半径均为 0.4，边界严格小于 0.4。PC 轴的 η 和参考 jet 相同。
+Compute Δη and wrap Δφ to [−π,π) between the parent and the reference axis. Both the jet cone (JC) and the perpendicular cones (PCs) require ΔR < 0.4 from their own centers. Each PC has the reference jet η.
 
-| 编码 | 含义 | 方位角中心 |
+| Code | Region | Azimuthal center |
 |---:|---|---|
-| 0 | 锥外、无有效参考轴，或重建侧没有通过选择的候选 | 无 |
+| 0 | Outside the cones, no valid reference axis or no selected candidate on the reco side | None |
 | 1 | JC | φjet |
 | 2 | PC+ | φjet + π/2 |
 | 3 | PC− | φjet − π/2 |
 
-`truth_dr` 和 `reco_dr` 均是相对 **jet 轴** 的距离。PC 中的粒子出现大于 0.4 的 dr 完全正常。判断 PC 要读区域编码。角度无定义时 dr 为 NaN。
+Both `truth_dr` and `reco_dr` measure distance from the **jet axis**. A particle in a PC can therefore have dr greater than 0.4. Use the region code to identify PC membership. Undefined angles give NaN for dr.
 
-### 4.2 三棵小树
+### 4.2 Compact ROOT trees
 
-**match_events** 每个输入事例一行。主要使用如下信息。
+**`match_events`** contains one row per input event.
 
-| 分支 | 用途 |
+| Branch | Purpose |
 |---|---|
-| run、segment、event | 定位事件 |
-| lead_truth_pt | 全部 R04 truth jet 的最高 pT，在任何参考 jet 切选前取值。无 jet 为 0 |
-| truth_ref、reco_ref | 是否有满足共同锥要求的参考轴 |
-| truth_jet_pt/eta/phi、reco_jet_pt/eta/phi | 通过要求的两套参考轴。对应 ref 为假时不要读作有效物理量 |
-| has_reco_jets、max_raw_pt | 是否存在 reco jet 事件行、存储的最高未校准 jet pT |
-| n_matched_v0、n_reco_os | 本事件在另外两棵树中各有多少行 |
-| qa_names、qa_counts、alternatives | 保存压缩前的统计和竞争候选数 |
+| `run`, `segment`, `event` | Event identifier within a sample |
+| `lead_truth_pt` | Maximum pₜ of all R = 0.4 truth jets before reference selection, or zero without a jet |
+| `truth_ref`, `reco_ref` | Whether a reference axis passes the cone requirements |
+| `truth_jet_pt/eta/phi`, `reco_jet_pt/eta/phi` | Reference jet kinematics, valid only when the corresponding reference flag is true |
+| `has_reco_jets`, `max_raw_pt` | Presence of the reco jet event row and maximum stored uncalibrated pₜ |
+| `n_matched_v0`, `n_reco_os` | Event row counts in the other two trees |
+| `qa_names`, `qa_counts`, `alternatives` | Statistics before compression and the number of competing candidates |
 
-**matched_v0** 每个保留的 truth 母粒子一行。名称中的 matched 表示完成了匹配尝试，包含未找到轨迹或候选的母粒子。保存 truth 或 reco 任一侧落在 JC/PC 内的母粒子，并保留满足 inclusive 对照分析范围的行。不能把这棵树的全部行直接当作 JC 分母。
+**`matched_v0`** contains one row per retained truth parent. A row records a matching attempt, including cases without a track or candidate. Keep parents inside the JC or PC on either side, plus rows in the inclusive control acceptance. Apply the truth JC selection before counting the JC denominator.
 
-| 分支 | 用途 |
+| Branch | Purpose |
 |---|---|
-| mother_id、pdg、px/py/pz/e | G4 母粒子身份与四动量。母粒子 pT 用 hypot(px,py) |
-| primary_id、parent_id、parent_pdg、xi_origin、xi_root | 区分 G4 primary、直接母粒子和 Ξ 祖先 |
-| daughter_id[2]、daughter_pdg[2]、daughter_px/py/pz/e[2] | 两条真值 daughter 及其四动量 |
-| covered | 两条 daughter 在 TrackTruthMatches 中都有记录，显式未匹配也算有记录 |
-| pair | 至少存在一对不同 reco tracks，各自 match_weight>15 |
-| selected | 已找到同一母粒子的两条 daughter 所构成的正确质量假设候选，通过 BC0、硅条件及最终选择 |
-| reco_id[2] | 按 truth daughter 顺序排列的最终候选轨迹号。selected 为假时用无效值，轨迹号 0 有效 |
-| reco_pt、reco_eta、reco_phi、reco_mass | 最终候选的运动学和质量，未选中时使用 NaN |
-| truth_region、reco_region | 用于分别构造分母、分子和迁移表 |
+| `mother_id`, `pdg`, `px/py/pz/e` | G4 parent identity and four-momentum. Calculate pₜ with `hypot(px,py)`. |
+| `primary_id`, `parent_id`, `parent_pdg`, `xi_origin`, `xi_root` | G4 primary, direct parent and Ξ ancestry |
+| `daughter_id[2]`, `daughter_pdg[2]`, `daughter_px/py/pz/e[2]` | Both truth daughters and their four-momenta |
+| `covered` | Both daughters have `TrackTruthMatches` records, including explicit unmatched rows. |
+| `pair` | At least one pair of distinct reco tracks, each with `match_weight > 15` |
+| `selected` | A candidate with the correct mass hypothesis matches both daughters of one parent and passes BC0, silicon and final cuts. |
+| `reco_id[2]` | Selected track IDs in truth daughter order. An invalid sentinel indicates no selection. Track ID 0 is valid. |
+| `reco_pt`, `reco_eta`, `reco_phi`, `reco_mass` | Selected kinematics and mass, or NaN when no candidate passes |
+| `truth_region`, `reco_region` | Region codes used for denominators, numerators and migration tables |
 
-**reco_os** 每个 reco 锥中的 OS 候选一行，包括错配、反射和组合本底。看 `pdg, id[2], mass, pt, eta, phi, region, dr, selected`。这棵树的 selected 表示候选通过数据式切选，不要求有真值匹配。仅对 matched_v0 拟合会人为降低背景，不能检验真实的信号提取。
+**`reco_os`** contains one row per OS candidate in a reconstructed cone, including mismatches, reflections and combinatorial background. Inspect `pdg, id[2], mass, pt, eta, phi, region, dr, selected`. Here `selected` means the candidate passes the data cuts without requiring a truth match. Fitting only `matched_v0` would artificially reduce the background and invalidate the signal-extraction test.
 
-### 4.3 一个完整的 Kshort 例子
+### 4.3 A worked K⁰ₛ example
 
-Jet8GeV，segment 0，event 583。`mother_id = −52454`，PDG=310。它的直接母粒子是 PDG 311，parent_id 和 primary_id 都是 39，满足 Kshort 来源要求。
+In Jet8GeV, segment 0, event 583, the parent has `mother_id = −52454` and PDG = 310. The direct parent has PDG 311 and both `parent_id` and `primary_id` equal 39, satisfying the K⁰ₛ origin requirement.
 
 ```text
 K0 (G4 ID 39)
@@ -152,107 +152,107 @@ K0 (G4 ID 39)
                      Mππ = 0.496436 GeV/c²
 ```
 
-- truth jet pT 为 10.0253，truth Kshort pT 为 0.85153 GeV/c。母粒子 ΔR 为 0.3234，truth_region=1。
-- 两条轨迹匹配成功且通过最终选择，pair=1，selected=1。
-- reco jet pT 为 9.5498，reco Kshort pT 为 0.84378 GeV/c。reco_region=1。
-- 因此它在 JC 内重建成功，V0 的 pT 区间没有变化，jet 却从 >10 迁入 (5,10]。对 pt5_inf 它是同 bin 的候选，对细分的 jet 组则要记为迁移。
+- Truth jet pₜ is 10.0253 GeV/c, truth K⁰ₛ pₜ is 0.85153 GeV/c, parent ΔR is 0.3234 and `truth_region=1`.
+- Both tracks match and the candidate passes final selection, giving `pair=1` and `selected=1`.
+- Reco jet pₜ is 9.5498 GeV/c, reco K⁰ₛ pₜ is 0.84378 GeV/c and `reco_region=1`.
+- The candidate stays in the JC and in the same V⁰ pₜ bin. The jet migrates from >10 to (5,10] GeV/c. This is a same-bin candidate in `pt5_inf` and a migration in the finer jet groups.
 
-Jet8 目前单独做 QA，尚未参与名义拼接。下面这些也是拼接前的真实记录，适合逐条检查。
+Jet8 serves as separate QA and does not enter the nominal stitched sample. The following records also precede stitching.
 
-| 样本 | segment / event | mother_id | truth → reco | pair / selected | 解释 |
+| Sample | Segment / event | mother_id | Truth → reco | Pair / selected | Interpretation |
 |---|---|---:|---|---|---|
-| Jet5 | 0 / 9 | −70845 | JC → 无候选 | 0 / 0 | 两条 daughter 有记录但没有合格双轨。母粒子仍留在小树 |
-| Jet5 | 0 / 32 | −116658 | JC → 无参考轴 | 1 / 1 | 找到了候选，但 reco_ref 为假。效率和区域保留率必须分开 |
-| Jet8 | 0 / 624 | −108749 | PC+ → PC+ | 1 / 1 | truth_dr 为 1.29342，轨迹号 10 和 17，质量为 0.499651 GeV/c² |
-| Jet12 | 1 / 319 | −88857 | 锥外 → JC | 1 / 1 | truth_dr 为 2.87974，属于迁入。只保存 truth 锥内粒子会丢掉它 |
-| Jet20 | 0 / 48 | 32 | PC+ → 无候选 | 0 / 0 | 反 Λ，truth jet pT 22.4293 GeV/c，未重建也须保留 |
+| Jet5 | 0 / 9 | −70845 | JC → no candidate | 0 / 0 | Both daughters have records but no qualifying pair. Retain the parent. |
+| Jet5 | 0 / 32 | −116658 | JC → no reference | 1 / 1 | The candidate passes but `reco_ref` is false. Distinguish efficiency from region retention. |
+| Jet8 | 0 / 624 | −108749 | PC+ → PC+ | 1 / 1 | `truth_dr` is 1.29342. Tracks 10 and 17 give a mass of 0.499651 GeV/c². |
+| Jet12 | 1 / 319 | −88857 | Outside → JC | 1 / 1 | `truth_dr` is 2.87974. Saving only parents in truth cones would lose this migration. |
+| Jet20 | 0 / 48 | 32 | PC+ → no candidate | 0 / 0 | Keep this unreconstructed Λ̄ with truth jet pₜ = 22.4293 GeV/c. |
 
-Jet5 的两个例子分别只有 5.178 和 5.174 GeV/c 的 leading truth jet。它们在小树中可见，之后会被 Jet5 的 [7,14) 事件拼接区间去除。由此可以检查事件级拼接与母粒子关联的先后关系。
+The two Jet5 events have leading truth jet pₜ of 5.178 and 5.174 GeV/c. The compact trees retain them, but the [7,14) GeV/c Jet5 stitching interval excludes both later. These examples show when event stitching occurs relative to parent matching.
 
-## 5. 物理切选和分母怎样查
+## 5. Physics selections and denominators
 
-### 5.1 轨迹与 KFP 对应
+### 5.1 Matching tracks to KFParticle candidates
 
-1. `track_pairs` 用两条 daughter 的 G4 ID 分别查 `TrackTruthMatches`。对两个匹配集合做组合，两条权重都必须严格大于 15，且 reco ID 不同。通过的组合可以有多对。这里的权重描述轨迹匹配贡献，与 PYTHIA 截面权重无关。
-2. `score` 检查母粒子种类、同一轨迹对、两条有符号的 daughter PDG。允许 KFP 与 truth 存储顺序相反。BC0、两条轨迹各有 MVTX 和 INTT 命中、KFP 选择及拟合质量范围统一归在 selection。质量范围对 Kshort 为 [0.4,0.6)，对 Λ 及反 Λ 为 [1.09,1.14) GeV/c²。
-3. `select` 按两条权重的和从大到小选，冲突时每条重建轨迹和每个母粒子最多计一次。平局按输入序号处理。应监视 `alternatives`。全 OS 谱保留反射与本底，不能施加这个真值去重规则。
+1. `track_pairs` looks up each daughter G4 ID in `TrackTruthMatches` and combines the two match sets. Require distinct reco IDs and both weights strictly greater than 15. Several pairs can qualify. The association weights describe track contributions and are independent of PYTHIA cross-section weights.
+2. `score` checks the parent species, track pair and signed daughter PDGs. KFParticle and truth may store the tracks in opposite order. Selection includes BC0, MVTX and INTT hits on both tracks, KFParticle cuts and the fitted mass window. Use [0.4,0.6) GeV/c² for K⁰ₛ and [1.09,1.14) GeV/c² for Λ and Λ̄.
+3. `select` ranks pairs by the sum of their weights. Each reco track and truth parent can count at most once. Break ties by input order and monitor `alternatives`. The full OS spectrum keeps reflections and background without this truth deduplication.
 
-### 5.2 效率与 feed-down
+### 5.2 Efficiency and feed-down
 
-信号来源选择在 `feed_down/origin.h`。Kshort 取 G4 primary 或直接母粒子为 primary K0、反 K0 的记录。Λ 与反 Λ 分开。G4 primary 且 xi_origin=1 进入暂定 primary 分母。xi_origin=2、3 分别表示带电和中性 Ξ 祖先，保留生成器已衰变和 G4 primary Ξ 衰变两类。其他 secondary、祖先不清及歧义记录另列。检查这部分对重建峰的贡献。这个定义没有排除所有可能的弱衰变。
+[feed_down/origin.h](../feed_down/origin.h) defines the signal. Accept a G4-primary K⁰ₛ or one with a primary K⁰ or anti-K⁰ as direct parent. Separate Λ and Λ̄. A G4 primary with `xi_origin=1` enters the provisional primary denominator. Values 2 and 3 identify charged and neutral Ξ ancestors, respectively. Include decays in the generator and decays of primary Ξ particles in Geant4. Keep other secondaries and ambiguous or unresolved ancestry separate. Check their contributions to the reconstructed peak. This definition does not remove every possible weak decay.
 
-对每一个物种、区域和分箱，先按 `mc/run28.tsv` 施加拼接并归一化，再对以下计数求比值。
+For each species, region and bin, apply stitching and normalization from `mc/run28.tsv` before taking ratios of the following counts.
 
-| 计数 | 必须满足的条件 | 使用哪一层的分箱 |
+| Count | Requirement | Bin definition |
 |---|---|---|
-| T | 已完整保存的目标末态，符合 primary 定义 | truth |
-| A | T 且两条真值 daughter 的绝对 η 都小于 1.1，默认不额外设 pT 下限 | truth |
-| M | A 且 pair | truth |
-| K | M 且 selected | truth |
-| F | T 且 selected，允许 daughter 从角接受度边界外迁入 | truth |
-| Same | F 且在 reco 保留同一区域、V0 和 jet pT 区间 | truth 和 reco |
-| R | selected 且属于 primary，含外部迁入 | reco |
-| X | selected 且属于 charged Xi 或 neutral Xi | reco |
+| T | Fully recorded target final state satisfying the primary definition | Truth |
+| A | T with both truth daughters inside the angular acceptance (absolute η below 1.1) and no extra pₜ threshold by default | Truth |
+| M | A with a matched pair | Truth |
+| K | M with a selected candidate | Truth |
+| F | T with a selected candidate, including decays outside the daughter angular acceptance | Truth |
+| Same | F in the same region, V⁰ pₜ bin and jet pₜ group after reconstruction | Truth and reco |
+| R | Selected primary, including migration into the bin | Reco |
+| X | Selected charged or neutral Ξ contribution | Reco |
 
 ```
-接受度              A / T
-tracking            M / A
-selection           K / M
-三项乘积            K / T
-含角接受度外贡献    F / T
-分箱保留效率        Same / T
-重建层 Ξ 比例       X / (R + X)
-逐 bin 修正因子     T / (R + X)
+Acceptance                         A / T
+Tracking                            M / A
+Selection                           K / M
+Product of the three efficiencies   K / T
+Including outside acceptance        F / T
+Same-bin efficiency                 Same / T
+Reco Ξ fraction                     X / (R + X)
+Bin-by-bin correction               T / (R + X)
 ```
 
-使用 `mc/analysis.h` 的 `analyze_match` 查这些计数，使用 `mc/summarize.cc` 的 `measures` 查分母为零时的处理。质量拟合产额先按物种分别乘修正因子并除以分析确定的带电道分支比，再按 JC − PC/2 减除 UE，最后计算 (Λ+反Λ)/(2 Kshort)。这里 PC 为两个垂直锥的合并产额。代码保留单独的 PC+、PC− 便于核对。
+Check `analyze_match` in `mc/analysis.h` for the counts and `measures` in `mc/summarize.cc` for zero denominators. For each species, multiply the fitted yield by the correction factor and divide by the chosen charged-channel branching fraction. Subtract the underlying event as JC − PC/2, then calculate (Λ + Λ̄)/(2 K⁰ₛ). PC denotes the pooled yield from the two perpendicular cones. The code keeps PC+ and PC− separately for cross-checks.
 
-### 5.3 后续哪些变化需要重做匹配
+### 5.3 When to rebuild the match trees
 
-| 研究内容 | 是否需要重做 match |
+| Change | Rebuild the match trees? |
 |---|---|
-| 更改各样本归一化、leading truth jet 拼接范围 | 不需要。match_events 保留所有原始输入事例，分母为切选前的 N_input |
-| 改变 truth daughter 的接受度 pT 下限、检查已保存的来源标签及 UE 产额 | 不需要。可直接读取 match |
-| 调整 truth-reco 权重阈值、BC0、硅切选、选择不同半径、换参考 jet 或 cone 定义 | 需要。小树压缩了匹配组合和 jet 列表，不能恢复完整关联 |
-| 重新寻找未写入 G4Hits 的低动量 daughter | 现有合并和匹配均不能恢复。绝对接受度仍需检查原始真值保存率 |
+| Sample normalization or leading truth jet intervals | No. `match_events` retains all input events. N_input counts events before selection. |
+| Truth daughter acceptance pₜ threshold, saved source labels or underlying-event yields | No. Read the existing match files. |
+| Truth–reco weight threshold, BC0, silicon cuts, jet radius, reference jet or cone definition | Yes. The compact trees do not retain all associations or the complete jet list. |
+| Recover a low-momentum daughter missing from G4Hits | Neither merging nor matching can restore it. Verify original truth retention for absolute acceptance. |
 
-事件曝光的计数位置在 `mc/analysis.h` 的 `Q,input`。同一个样本内使用 σ/N_input。先按权重累加分子和分母，再取比值。偶数段训练、奇数段验证，各自按其输入数归一化。Jet8 保留 QA，名义组合使用 MB、Jet5、Jet12、Jet20，leading truth jet 区间依次为 [0,7)、[7,14)、[14,21)、[21,32) GeV/c。见 [完整权重和修正说明](../mc/README.md)。
+`Q,input` in `mc/analysis.h` records event exposure. Use σ/N_input per sample and sum weighted numerators and denominators separately before dividing. Even segments train the correction and odd segments validate it, with separate normalization for each split. Jet8 remains a QA sample. The nominal MB, Jet5, Jet12 and Jet20 intervals are [0,7), [7,14), [14,21) and [21,32) GeV/c, respectively. See the [normalization and correction guide](../mc/README.md).
 
-## 6. 运行路径及如何复查
+## 6. Run and verify the workflow
 
-原始输入、合并输出和匹配产物均位于 `/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28/<sample>/`。数据分析的 `analysis/out/.../matching/ntuple` 保持原状。合并单独准备，在所有原作业和清单验证通过后进行。每个样本 7 个通道，共 35 个合并作业。具体配置见各自 `merge/README.md`。本次没有提交正式合并或批量匹配作业。
+Raw inputs, merged files and match products live under `/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28/<sample>/`. Data matching ntuples remain in `analysis/out/.../matching/ntuple`. Prepare MC merges separately after validating reconstruction jobs and manifests. Seven channels per sample give 35 merge jobs. See each sample’s `merge/README.md` for the exact configuration. The validation described here did not submit production merges or bulk matching jobs.
 
-在 `/sphenix/user/xyu3/LFJet/analysis` 下使用以下命令。每条命令由现有项目超时监督器管理。大批量扫描应使用计算资源。
+Run the following commands in `/sphenix/user/xyu3/LFJet/analysis`. Each command uses the project timeout supervisor. Use compute resources for large scans.
 
 ```bash
-# 检查编译及已知答案
+# Build and check known results.
 bash mc/workflow.sh check
 
-# 完整合并文件可用后，按样本生成小树
+# Generate compact trees once the full merged files are available.
 bash mc/workflow.sh match Jet5GeV
 bash mc/workflow.sh match Jet8GeV
 bash mc/workflow.sh match Jet12GeV
 bash mc/workflow.sh match Jet20GeV
 bash mc/workflow.sh match MB
 
-# 全部样本的匹配文件齐全后，从小树计算各修正
+# Compute corrections once the match files for all samples are ready.
 bash mc/workflow.sh from-match out/run28_from_match
 
-# 仅使用已有的正式块做部分样本 QA
+# Use existing production blocks for partial-sample QA only.
 bash mc/workflow.sh match-preview out/run28_partial
 ```
 
-- 默认每个文件覆盖 500 段，含 50 万个原始事例。四个 Jet 样本各 20 个，MB 40 个，共 120 个。路径形如 `Jet5GeV/match/matched_000000_000499.root`。当前预览另放 `match/preview/`，不会加入这 120 个文件。
-- 可以用 `--first 0 --count 500` 指定一个完整块，下一块从 500 开始。最终一块以实际目标数为限。并发任务须分配不重叠的范围。同名文件存在时会完整检查后跳过，范围重叠会报错。
-- 平铺通道目录和原始段号目录都支持 `--source segments`，先核对该段唯一的完成标记及文件字节数。正式合并和匹配结果分别保留在 merge/final_20261215 和 match/final_20261215_eta11。不要混用两个不同选择版本的匹配文件。
-- `from-match` 只开匹配文件，逐段检查事件数、版本、样本、阈值以及缺失或重叠块。`match-preview` 不要求满统计量，结果明确标为 preview，不能直接应用到 data。已有的 `workflow.sh merge` 是合并旧流程扫描缓存，与样本下的 Condor ROOT 合并是两个操作。
-- 当前程序固定 R=0.4。若修改已经固化在匹配中的选择，应换输出位置，更新 `mc/match_io.cc` 的 schema_version 并重建匹配文件。不能将旧的 matched 文件直接用于新切选。
+- Each file normally covers 500 segments or 500,000 input events. Each jet sample contributes 20 files and MB contributes 40, for 120 files in total. A typical path is `Jet5GeV/match/matched_000000_000499.root`. Separate `match/preview/` files do not count toward this total.
+- Use `--first 0 --count 500` for the first complete block. Start the next at 500 and limit the last to the target count. Assign non-overlapping ranges to concurrent workers. The program checks existing files with the same name before skipping them and rejects overlapping ranges.
+- `--source segments` supports both flat channel directories and legacy segment directories. It checks one completion marker and the file size for each segment. Frozen merges and match trees live in `merge/final_20261215` and `match/final_20261215_eta11`. Never combine match files with different selections.
+- `from-match` opens only the compact trees. For each segment it checks the event count, version, sample, threshold and missing or overlapping blocks. `match-preview` permits incomplete statistics and labels the output as a preview. Do not apply it to data. `workflow.sh merge` combines legacy scan caches. The per-sample Condor ROOT merge operates on the original channel files.
+- The current analysis fixes R = 0.4. For any change to selections stored in the match files, use a new output location, update `schema_version` in `mc/match_io.cc` and rebuild the match files. Old match files do not support the new cuts.
 
-## 7. 本次验收记录
+## 7. Validation results
 
-服务器 ROOT 6.32.06，每个样本各取 000000 和 000001 两段。在节点私有目录中合并 7 个通道，既验证当前段号目录，也验证临时模拟的通道平铺目录。表中 JC 和 PC 是 **拼接前** 以 truth_region 统计的母粒子行数，尚未套 primary 或分析 pT 条件。
+Using ROOT 6.32.06 on the server, the test merged seven channels from segments 000000 and 000001 of each sample in a private directory on the node. It checked both the segment directory layout and a temporary flat channel layout. JC and PC columns count parent rows by `truth_region` **before stitching** and before primary or analysis pₜ cuts.
 
-| 样本 | match_events | matched_v0 | reco_os | JC | PC+ | PC− |
+| Sample | match_events | matched_v0 | reco_os | JC | PC+ | PC− |
 |---|---:|---:|---:|---:|---:|---:|
 | MB | 2000 | 237 | 0 | 0 | 0 | 0 |
 | Jet5GeV | 2000 | 1054 | 22 | 186 | 21 | 16 |
@@ -260,10 +260,10 @@ bash mc/workflow.sh match-preview out/run28_partial
 | Jet12GeV | 2000 | 1548 | 35 | 254 | 31 | 32 |
 | Jet20GeV | 2000 | 1613 | 42 | 338 | 21 | 29 |
 
-总共 10,000 个输入事例。七通道合并文件合计 59,483,462 字节，匹配文件合计 1,058,546 字节，约为前者的 1.78%。这只是小样本实测，包含未用于匹配的 LS 合并文件，不能直接外推全样本大小或速度。
+The 10,000 input events produced 59,483,462 bytes of merged files and 1,058,546 bytes of match files, about 1.78% of the merged size. This small test includes like-sign merged files that matching does not read. Avoid extrapolating its storage or runtime ratio to the full sample.
 
-逐字节比较了原版直接计算、新版直接计算、分段原始文件生成小树再计算、合并文件生成小树再计算四条路径。weights、qa、bins、factors、geometric_acceptance、tracking_efficiency、selection_efficiency、feed_down、response、mass、closure 共 11 个 CSV 均一致。也验证了缺段、重复区间和匹配阈值不一致的拒绝逻辑。该测试检验文件组织和计数的一致性，物理闭合还需完整统计量和独立质量拟合。
+Four paths produced byte-identical results. The comparison covered the original and revised direct scans, match trees built from segment files, and match trees built from merged files. The 11 CSV outputs were `weights`, `qa`, `bins`, `factors`, `geometric_acceptance`, `tracking_efficiency`, `selection_efficiency`, `feed_down`, `response`, `mass` and `closure`. The tests also confirmed rejection of missing segments, duplicate intervals and inconsistent thresholds. This establishes file and count consistency. Physical closure still requires full statistics and independent mass fits.
 
-## Run 28 合并完成标记
+## Run 28 completion markers
 
-如果样本下没有某个分段的独立 JSON，原始读取器会在该样本的 `merge/segments.jsonl` 中查找对应的单行记录。已核验的合并索引按段号从 0 连续排序，每行包含原标记的全部字段。一个样本的行偏移只扫描一次。单段标记有误时直接报错，不能用历史记录掩盖错误。首轮正式合并的 60,000 段与新的配置测试单独管理，不能将其他配置的作业当作原始生产。
+When a standalone segment JSON is missing, the raw reader looks up the corresponding record in the sample’s `merge/segments.jsonl`. The validated index starts at segment 0 and stores all fields of each original marker in contiguous segment order. The reader scans line offsets once per sample. A malformed individual marker causes an error. It cannot fall back to a historical entry. Keep the original 60,000-segment merge separate from tests with other configurations.
