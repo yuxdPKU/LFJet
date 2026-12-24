@@ -1,6 +1,11 @@
 #!/bin/bash
 
-source /opt/sphenix/core/bin/sphenix_setup.sh -n new 
+build=new
+case "$2" in
+  *track_list_run3pp_ana591/*|*DST_TRKR_TRACKS_run3pp_ana591_*) build=ana.591 ;;
+esac
+source /opt/sphenix/core/bin/sphenix_setup.sh -n "$build" || exit 2
+echo "$OFFLINE_MAIN"
 
 export USER="$(id -u -n)"
 export LOGNAME=${USER}
@@ -60,7 +65,7 @@ cd -- "$_CONDOR_SCRATCH_DIR" || exit 1
 rsync -av "$thisDir"/* . || exit 1
 
 echo "Running $thisScript $*"
-root.exe -q -b "Fun4All_LF_jet.C($nEvents,\"$trackInput\",\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$doVertexQA,$nSkip)"
+root.exe -n -q -b "Fun4All_LF_jet.C($nEvents,\"$trackInput\",\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$doVertexQA,$nSkip)"
 rootStatus=$?
 echo "Script done"
 exit "$rootStatus"

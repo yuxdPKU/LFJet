@@ -1,6 +1,6 @@
 Universe           = vanilla
 Notification       = Never
-PeriodicHold       = (NumJobStarts>=1 && JobStatus == 1)
+OnExitHold         = (ExitBySignal == True) || (ExitCode != 0)
 PeriodicHold       = (NumJobStarts >= 1 && JobStatus == 1 && !((VacateReasonCode =?= 21 && VacateReasonSubCode =?= 102) || (VacateReasonCode =?= 34)))
 Initialdir         = /sphenix/u/xyu3/workarea/LFJet/
 Executable         = $(Initialdir)/macro/runHFreco.sh
@@ -10,7 +10,7 @@ retry_request_memory_max      = 10000MB
 Priority           = 20
 job_lease_duration = 3600
 #OutDir             = $(Initialdir)/root/
-OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3pp/root_calofitting/
+OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3pp/root/
 #OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3pp/root_jetcalo/
 #OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3oo/root_calofitting/
 #OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3oo/root_jetcalo/

@@ -179,7 +179,7 @@ void Fun4All_LF_jet(const int nEvents = 20,
         return;
     }
 
-    const auto &firstTrack = tracks->GetFileList().front();
+    const std::string firstTrack = tracks->GetFileList().front();
     const auto &firstSeed = seeds->GetFileList().front();
     const auto trackRunSegment = Fun4AllUtils::GetRunSegment(firstTrack);
     const auto seedRunSegment = Fun4AllUtils::GetRunSegment(firstSeed);
@@ -189,7 +189,7 @@ void Fun4All_LF_jet(const int nEvents = 20,
     const int segment = trackIsList && !seedIsList ? seedRunSegment.second : trackRunSegment.second;
     const std::string runspecies = GetRunInfo(firstTrack);
     const bool useCaloInput = use_calofitting || use_jetcalo;
-    const auto inGroup = [&](const auto &files, const std::string &dstPrefix)
+    const auto inGroup = [&](decltype(seeds->GetFileList()) files, const std::string &dstPrefix)
     {
         return std::all_of(files.begin(), files.end(), [&](const std::string &file)
         {
@@ -233,7 +233,7 @@ void Fun4All_LF_jet(const int nEvents = 20,
     rc->set_uint64Flag("TIMESTAMP", runnumber);
 
     Enable::CDB = true;
-    rc->set_StringFlag("CDB_GLOBALTAG", "newcdbtag");
+    rc->set_StringFlag("CDB_GLOBALTAG", firstTrack.find("run3pp_ana591_2026p007_v001") != std::string::npos ? "2026p007" : "newcdbtag");
     rc->set_uint64Flag("TIMESTAMP", runnumber);
 
     std::stringstream nice_runnumber;
