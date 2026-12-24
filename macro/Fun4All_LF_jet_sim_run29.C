@@ -29,7 +29,6 @@
 #include <TSystem.h>
 #include <GlobalVariables.C>
 #include <G4Setup_sPHENIX.C>
-#include <G4_Global.C>
 #include <G4_Input.C>
 #include <G4_Mbd.C>
 #include <G4_CaloTrigger.C>
@@ -81,7 +80,6 @@
 #include <nnscalemap/nnscalemap.h>
 
 #include <mbd/MbdReco.h>
-#include <globalvertex/GlobalVertexReco.h>
 #include <globalvertex/GlobalVertex.h>
 #include <g4mbd/MbdDigitization.h>
 
@@ -129,7 +127,7 @@ void Fun4All_LF_jet_sim_run29(
     const std::string &inputHitTruth = "/sphenix/user/xyu3/LFJet/list_run29/MB/dst_truth.list",
     const std::string &outDir = "./",
     const int nSkip = 0,
-    const std::string &vertexQAFile = ""
+    const bool doVertexQA = true
 )
 {
   int data_or_mc = 1;
@@ -379,7 +377,8 @@ void Fun4All_LF_jet_sim_run29(
   se->registerSubsystem(mbdreco);
 
   // Keep the truth denominator and track matching upstream of the PV veto.
-  register_lfjet_vertex(vertexQAFile);
+  Global_Reco();
+  register_lfjet_vertex(doVertexQA);
   const GlobalVertex::VTXTYPE vertex_type = GlobalVertex::SVTX;
 
   // Jet reco
@@ -489,6 +488,8 @@ void Fun4All_LF_jet_sim_run29(
       end_kfparticle(ee_output_reco_file, ee_output_dir);
   if (run_jet_reco)
       end_kfparticle(jet_output_reco_file, jet_output_dir);
+  if (doVertexQA)
+      end_kfparticle(vertex_qa_output_reco_file, vertex_qa_output_dir);
   if (run_total_mc_truth)
   {
     end_kfparticle(mc_truth_output_file, mc_truth_output_dir);

@@ -1,6 +1,8 @@
 #!/bin/bash
 
-source /opt/sphenix/core/bin/sphenix_setup.sh -n new 
+source /opt/sphenix/core/bin/sphenix_setup.sh -n ana.591 || exit 2
+[[ "${OFFLINE_MAIN##*/}" == ana.591 ]] || exit 2
+echo "$OFFLINE_MAIN"
 
 export USER="$(id -u -n)"
 export LOGNAME=${USER}
@@ -46,7 +48,7 @@ cd -- "$_CONDOR_SCRATCH_DIR" || exit 1
 rsync -av "$thisDir"/* . || exit 1
 
 echo "Running $thisScript $*"
-root.exe -q -b "Fun4All_LF_jet_seed.C($nEvents,\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$nSkip)"
+root.exe -n -q -b "Fun4All_LF_jet_seed.C($nEvents,\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$nSkip)"
 rootStatus=$?
 echo "Script done"
 exit "$rootStatus"

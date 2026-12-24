@@ -80,7 +80,11 @@ struct LFJetVertexSelection::QA
   int mode = 0;
   std::vector<unsigned int> mbdKeys, svtxKeys, svtxNTracks;
   std::vector<short> mbdCrossings, svtxCrossings;
-  std::vector<float> mbdZ, svtxZ;
+  std::vector<float> mbdX, mbdY, mbdZ, mbdZErr, mbdT, mbdTErr;
+  std::vector<float> svtxX, svtxY, svtxZ, svtxChi2;
+  std::vector<unsigned int> mbdId, svtxId, svtxNdof, trackIds, offsets;
+  std::vector<int> mbdNTracks;  // -1: MBD has no tracking association
+  bool hasMbdMap = false;
   std::unique_ptr<TFile> file;
   TTree* tree = nullptr;  // owned by file
 };
@@ -113,6 +117,23 @@ int LFJetVertexSelection::Init(PHCompositeNode*)
   q.tree->Branch("max_abs_mbd_z", &m_maxAbsMbdZ);
   q.tree->Branch("max_abs_svtx_z", &m_maxAbsSvtxZ);
   q.tree->Branch("max_abs_delta_z", &m_maxAbsDeltaZ);
+  q.tree->Branch("mbd_x", &q.mbdX);
+  q.tree->Branch("mbd_y", &q.mbdY);
+  q.tree->Branch("mbd_id", &q.mbdId);
+  q.tree->Branch("mbd_z_err", &q.mbdZErr);
+  q.tree->Branch("mbd_t", &q.mbdT);
+  q.tree->Branch("mbd_t_err", &q.mbdTErr);
+  q.tree->Branch("mbd_ntracks", &q.mbdNTracks);
+  q.tree->Branch("svtx_x", &q.svtxX);
+  q.tree->Branch("svtx_y", &q.svtxY);
+  q.tree->Branch("svtx_id", &q.svtxId);
+  q.tree->Branch("svtx_chi2", &q.svtxChi2);
+  q.tree->Branch("svtx_ndof", &q.svtxNdof);
+  q.tree->Branch("svtx_track_ids", &q.trackIds);
+  q.tree->Branch("svtx_track_offsets", &q.offsets);
+  q.tree->Branch("has_mbd_map", &q.hasMbdMap);
+  q.tree->Branch("n_eligible", &m_result.nEligible);
+  q.tree->Branch("selected_svtx_ntracks", &m_result.nTracks);
   q.tree->Branch("mbd_key", &q.mbdKeys);
   q.tree->Branch("mbd_z", &q.mbdZ);
   q.tree->Branch("mbd_crossing", &q.mbdCrossings);
@@ -184,6 +205,21 @@ int LFJetVertexSelection::process_event(PHCompositeNode* topNode)
   q.run = header ? header->get_RunNumber() : -1;
   q.event = header ? header->get_EvtSequence() : -1;
   q.mode = static_cast<int>(m_mode);
+  q.mbdX.clear();
+  q.mbdY.clear();
+  q.mbdId.clear();
+  q.mbdZErr.clear();
+  q.mbdT.clear();
+  q.mbdTErr.clear();
+  q.mbdNTracks.clear();
+  q.svtxX.clear();
+  q.svtxY.clear();
+  q.svtxId.clear();
+  q.svtxChi2.clear();
+  q.svtxNdof.clear();
+  q.trackIds.clear();
+  q.offsets.clear();
+  q.offsets.push_back(0);
   q.mbdKeys.clear();
   q.mbdZ.clear();
   q.mbdCrossings.clear();
@@ -191,10 +227,19 @@ int LFJetVertexSelection::process_event(PHCompositeNode* topNode)
   q.svtxZ.clear();
   q.svtxCrossings.clear();
   q.svtxNTracks.clear();
-  for (const auto& [key, v] : *findNode::getClass<MbdVertexMap>(topNode, "MbdVertexMap"))
+  const auto* mbd = findNode::getClass<MbdVertexMap>(topNode, "MbdVertexMap");
+  q.hasMbdMap = mbd != nullptr;
+  if (mbd) for (const auto& [key, v] : *mbd)
   {
     if (!v) continue;
     q.mbdKeys.push_back(key);
+    q.mbdId.push_back(v->get_id());
+    q.mbdX.push_back(v->get_x());
+    q.mbdY.push_back(v->get_y());
+    q.mbdZErr.push_back(v->get_z_err());
+    q.mbdT.push_back(v->get_t());
+    q.mbdTErr.push_back(v->get_t_err());
+    q.mbdNTracks.push_back(-1);
     q.mbdZ.push_back(v->get_z());
     q.mbdCrossings.push_back(v->get_beam_crossing());
   }
@@ -202,6 +247,13 @@ int LFJetVertexSelection::process_event(PHCompositeNode* topNode)
   {
     if (!v) continue;
     q.svtxKeys.push_back(key);
+    q.svtxId.push_back(v->get_id());
+    q.svtxX.push_back(v->get_x());
+    q.svtxY.push_back(v->get_y());
+    q.svtxChi2.push_back(v->get_chisq());
+    q.svtxNdof.push_back(v->get_ndof());
+    q.trackIds.insert(q.trackIds.end(), v->begin_tracks(), v->end_tracks());
+    q.offsets.push_back(q.trackIds.size());
     q.svtxZ.push_back(v->get_z());
     q.svtxCrossings.push_back(v->get_beam_crossing());
     q.svtxNTracks.push_back(v->size_tracks());
@@ -216,22 +268,14 @@ int LFJetVertexSelection::selectVertex(PHCompositeNode* topNode)
   auto* mbd = findNode::getClass<MbdVertexMap>(topNode, "MbdVertexMap");
   auto* svtx = findNode::getClass<SvtxVertexMap>(topNode, "SvtxVertexMap");
   auto* output = findNode::getClass<GlobalVertexMapv1>(topNode, "GlobalVertexMap");
-  if (!mbd || !svtx || !output)
+  if (!svtx || !output)
   {
-    std::cerr << Name() << " requires MbdVertexMap, SvtxVertexMap and GlobalVertexMapv1\n";
+    std::cerr << Name() << " requires SvtxVertexMap and GlobalVertexMapv1\n";
     return ABORTRUN;
   }
-  if (output->empty())
-  {
-    const auto* header = findNode::getClass<EventHeader>(topNode, "EventHeader");
-    std::cerr << Name() << " ERROR: empty GlobalVertexMap, run="
-              << (header ? header->get_RunNumber() : -1)
-              << " event=" << (header ? header->get_EvtSequence() : -1)
-              << ". Aborting event.\n";
-    return ABORTEVENT;
-  }
+  const bool svtxOnly = m_mode == Mode::SvtxOnly;
   const MbdVertex* reference = nullptr;
-  for (const auto& [key, v] : *mbd)
+  if (mbd) for (const auto& [key, v] : *mbd)
   {
     if (!v || !std::isfinite(v->get_z())) continue;
     ++m_result.nMbd;
@@ -243,21 +287,25 @@ int LFJetVertexSelection::selectVertex(PHCompositeNode* topNode)
       m_result.mbdZ = v->get_z();
     }
   }
-  if (!reference || std::abs(m_result.mbdZ) > m_maxAbsMbdZ) return ABORTEVENT;
+  if (!svtxOnly && (!reference || std::abs(m_result.mbdZ) > m_maxAbsMbdZ)) return ABORTEVENT;
 
   const SvtxVertex* best = nullptr;
   for (const auto& [key, v] : *svtx)
   {
     if (!v || v->get_beam_crossing() != m_svtxCrossing) continue;
     const double z = v->get_z();
-    if (!std::isfinite(z) || std::abs(z) > m_maxAbsSvtxZ) continue;
+    if (!std::isfinite(z) || (svtxOnly ? std::abs(z) >= m_maxAbsSvtxZ : std::abs(z) > m_maxAbsSvtxZ)) continue;
     ++m_result.nEligible;
     const double dz = z - m_result.mbdZ;
     const double distance = std::abs(dz);
     if (m_mode == Mode::HighestOccupancyNearMBD && distance > m_maxAbsDeltaZ) continue;
 
     const auto n = v->size_tracks();
-    if (best)
+    if (best && svtxOnly)
+    {
+      if (n < m_result.nTracks || (n == m_result.nTracks && key >= m_result.svtxKey)) continue;
+    }
+    else if (best)
     {
       // Ties use the other observable, then the original map key.
       const double previous = std::abs(m_result.deltaZ);
@@ -282,7 +330,7 @@ int LFJetVertexSelection::selectVertex(PHCompositeNode* topNode)
   }
 
   // A failed winner vetoes the event, without trying a lower-ranked vertex.
-  if (!best || !m_result.nTracks || std::abs(m_result.deltaZ) > m_maxAbsDeltaZ) return ABORTEVENT;
+  if (!best || (!svtxOnly && (!m_result.nTracks || std::abs(m_result.deltaZ) > m_maxAbsDeltaZ))) return ABORTEVENT;
   if (best->get_id() != m_result.svtxKey)
   {
     std::cerr << Name() << " SVTX ID does not resolve to the selected DST key\n";
@@ -303,7 +351,7 @@ int LFJetVertexSelection::selectVertex(PHCompositeNode* topNode)
   pv->set_beam_crossing(best->get_beam_crossing());
   if (!attach(*pv, GlobalVertex::SVTX, *best)) return ABORTRUN;
   std::unique_ptr<OutputVertex> separate;
-  if (m_separateMBD)
+  if (m_separateMBD && reference)
   {
     separate = std::make_unique<OutputVertex>();
     separate->set_id(1);
@@ -314,6 +362,8 @@ int LFJetVertexSelection::selectVertex(PHCompositeNode* topNode)
   {
     return ABORTRUN;
   }
+  // GlobalVertexv4 cannot resolve a zero-track SVTX. Never substitute MBD z.
+  if (!m_result.nTracks && (partner || pv->get_z() != m_result.svtxZ)) return ABORTEVENT;
   if (pv->get_z() != m_result.svtxZ || (separate && separate->get_z() != m_result.mbdZ))
   {
     std::cerr << Name() << " failed to preserve the selected vertex coordinates\n";

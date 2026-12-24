@@ -11,7 +11,6 @@ AM_LDFLAGS = \
   -L$(OFFLINE_MAIN)/lib64
 
 pkginclude_HEADERS = \
-  LFJetGlobalVertexReco.h \
   LFJetVertexSelection.h \
   caloTreeGen.h \
   JESMCTreeGen.h \
@@ -24,7 +23,7 @@ lib_LTLIBRARIES = \
   libLFJetReco.la \
   libLFJetMCWriters.la
 
-libLFJetVertexSelection_la_SOURCES = LFJetGlobalVertexReco.cc LFJetVertexSelection.cc
+libLFJetVertexSelection_la_SOURCES = LFJetVertexSelection.cc
 libLFJetVertexSelection_la_CXXFLAGS = $(AM_CXXFLAGS) $(shell $(ROOTSYS)/bin/root-config --cflags)
 libLFJetVertexSelection_la_LDFLAGS = $(AM_LDFLAGS) -L$(ROOTSYS)/lib -avoid-version -no-undefined
 libLFJetVertexSelection_la_LIBADD = -lffaobjects -lglobalvertex -lglobalvertex_io -lphool -lSubsysReco -lCore -lRIO -lTree

@@ -12,7 +12,7 @@ class PHCompositeNode;
 
 // Requires an upstream GlobalVertexMap before TowerJetInput and KFParticle.
 // Resolve the official SVTX-MBD association before publishing the selected PV.
-// The MBD reference for the event cuts is independent of this association.
+// Default selection is independent of MBD, including ties.
 class LFJetVertexSelection : public SubsysReco
 {
  public:
@@ -20,7 +20,8 @@ class LFJetVertexSelection : public SubsysReco
   {
     HighestOccupancy,         // Choose first, then veto on |delta z|.
     ClosestToMBD,
-    HighestOccupancyNearMBD   // Restrict to the matching window before ranking.
+    HighestOccupancyNearMBD,  // Restrict to the matching window before ranking.
+    SvtxOnly  // filter crossing and strict z first, rank by multiplicity then key
   };
 
   struct Result
@@ -42,7 +43,7 @@ class LFJetVertexSelection : public SubsysReco
   explicit LFJetVertexSelection(const std::string& name = "LFJetVertexSelection");
   ~LFJetVertexSelection() override;
 
-  // Crossing applies only to SVTX. All distances in cm, inclusive.
+  // Crossing applies only to SVTX. Distances in cm. SvtxOnly uses a strict upper bound.
   void setVertexCuts(int crossing, double maxAbsZ)
   {
     setVertexCuts(crossing, maxAbsZ, maxAbsZ);
@@ -70,7 +71,7 @@ class LFJetVertexSelection : public SubsysReco
   double m_maxAbsMbdZ = 10.;
   double m_maxAbsSvtxZ = 10.;
   double m_maxAbsDeltaZ = 6.;
-  Mode m_mode = Mode::HighestOccupancy;
+  Mode m_mode = Mode::SvtxOnly;
   bool m_separateMBD = false;
   Result m_result;
 };

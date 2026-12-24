@@ -1,6 +1,5 @@
 #include <fun4all/Fun4AllUtils.h>
 #include <G4_ActsGeom.C>
-#include <G4_Global.C>
 #include <G4_Magnet.C>
 #include <G4_Mbd.C>
 #include <GlobalVariables.C>
@@ -50,7 +49,6 @@
 #include <trackreco/DSTClusterPruning.h>
 
 #include <mbd/MbdReco.h>
-#include <globalvertex/GlobalVertexReco.h>
 #include <globalvertex/GlobalVertex.h>
 #include <GlobalVariables.C>
 #include <G4_Global.C>
@@ -154,7 +152,7 @@ void Fun4All_LF_jet(const int nEvents = 20,
                 const bool use_calofitting = true,
                 const int nSkip = 0,
                 const bool convertSeeds = false,
-                const std::string &vertexQAFile = "")
+                const bool doVertexQA = true)
 {
     auto *se = Fun4AllServer::instance();
     se->Verbosity(1);
@@ -347,7 +345,7 @@ void Fun4All_LF_jet(const int nEvents = 20,
     G4MAGNET::magfield_rescale = 1;
     TrackingInit();
 
-    output_dir = "./"; // Top dir of where the output nTuples will be written
+    output_dir = (std::filesystem::path(outDir) / "").string();
     trailer = "_" + nice_runnumber.str() + "_" + nice_segment.str() + "_" + nice_skip.str() + ".root";
 
     if (DoUnpacking)
@@ -496,14 +494,8 @@ void Fun4All_LF_jet(const int nEvents = 20,
 
         Process_Calo_Calib();
 
-        if (runspecies == "run3pp")
-        {
-            register_lfjet_vertex(vertexQAFile);
-        }
-        else
-        {
-            Global_Reco();
-        }
+        Global_Reco();
+        register_lfjet_vertex(doVertexQA);
 
         if (run_ee_reco)
         {
@@ -567,8 +559,6 @@ void Fun4All_LF_jet(const int nEvents = 20,
         TimingCut* tc = new TimingCut("AntiKt_unsubtracted_r04", "TimingCutModule", false, "TOWERINFO_CALIB_HCALOUT");
         se->registerSubsystem(tc);
     }
-
-    output_dir = outDir;
 
     if (run_pipi_reco)
         create_hf_directories(pipi_reconstruction_name, pipi_output_dir, pipi_output_reco_file);
@@ -676,6 +666,8 @@ void Fun4All_LF_jet(const int nEvents = 20,
         end_kfparticle(ee_output_reco_file, ee_output_dir);
     if (useCaloInput && run_jet_reco)
         end_kfparticle(jet_output_reco_file, jet_output_dir);
+    if (useCaloInput && doVertexQA)
+        end_kfparticle(vertex_qa_output_reco_file, vertex_qa_output_dir);
 
     delete se;
 

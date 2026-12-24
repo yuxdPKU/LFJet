@@ -2,6 +2,7 @@ Universe           = vanilla
 Notification       = Never
 PeriodicHold       = (NumJobStarts>=1 && JobStatus == 1)
 PeriodicHold       = (NumJobStarts >= 1 && JobStatus == 1 && !((VacateReasonCode =?= 21 && VacateReasonSubCode =?= 102) || (VacateReasonCode =?= 34)))
+OnExitHold         = (ExitBySignal == True) || (ExitCode != 0)
 Initialdir         = /sphenix/u/xyu3/workarea/LFJet/
 Executable         = $(Initialdir)/macro/runHFreco_seed.sh
 request_memory                = 4000MB
