@@ -16,8 +16,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 source /opt/sphenix/core/bin/setup_local.sh $MYINSTALL
 
-if (( $# != 7 )); then
-  echo "Usage: $0 EVENTS TRACK SEED OUTDIR USE_JETCALO USE_CALOFITTING SKIP" >&2
+if (( $# != 7 && $# != 8 )); then
+  echo "Usage: $0 EVENTS TRACK SEED OUTDIR USE_JETCALO USE_CALOFITTING [DO_VERTEX_QA] SKIP" >&2
   exit 2
 fi
 
@@ -27,7 +27,17 @@ seedInput=$3
 outDir=$4
 use_jetcalo=$5
 use_calofitting=$6
-nSkip=$7
+if (( $# == 8 )); then
+  doVertexQA=$7
+  nSkip=$8
+else
+  doVertexQA=true
+  nSkip=$7
+fi
+case "$doVertexQA" in
+  true|false|0|1) ;;
+  *) echo "Invalid DO_VERTEX_QA: $doVertexQA" >&2; exit 2 ;;
+esac
 
 if [[ -z "$trackInput" || -z "$seedInput" ]]; then
   echo "Track and Seed input paths are required." >&2
@@ -50,7 +60,7 @@ cd -- "$_CONDOR_SCRATCH_DIR" || exit 1
 rsync -av "$thisDir"/* . || exit 1
 
 echo "Running $thisScript $*"
-root.exe -q -b "Fun4All_LF_jet.C($nEvents,\"$trackInput\",\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$nSkip)"
+root.exe -q -b "Fun4All_LF_jet.C($nEvents,\"$trackInput\",\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$doVertexQA,$nSkip)"
 rootStatus=$?
 echo "Script done"
 exit "$rootStatus"

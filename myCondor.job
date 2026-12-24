@@ -16,8 +16,9 @@ OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3pp/root_calofitting/
 #OutDir             = /sphenix/u/xyu3/hftg01/LFJet/run3oo/root_jetcalo/
 USE_CALOFITTING    = true
 USE_JETCALO        = false
+DO_VERTEX_QA       = true
 Output             = $(Initialdir)/log/job-Data-$(Cluster)-$(Process).out
 Error              = $(Initialdir)/log/job-Data-$(Cluster)-$(Process).err
 Log                = /tmp/job-Data-$(Cluster)-$(Process).log
-Arguments          = $(events) $(track) $(seed) $(OutDir) $(USE_JETCALO) $(USE_CALOFITTING) $(skip)
+Arguments          = $(events) $(track) $(seed) $(OutDir) $(USE_JETCALO) $(USE_CALOFITTING) $(DO_VERTEX_QA) $(skip)
 Queue events track seed skip from $(optionsFile)

@@ -18,8 +18,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 source /opt/sphenix/core/bin/setup_local.sh $MYINSTALL
 
-if (( $# != 6 )); then
-  echo "Usage: $0 EVENTS SEED OUTDIR USE_JETCALO USE_CALOFITTING SKIP" >&2
+if (( $# != 6 && $# != 7 )); then
+  echo "Usage: $0 EVENTS SEED OUTDIR USE_JETCALO USE_CALOFITTING [DO_VERTEX_QA] SKIP" >&2
   exit 2
 fi
 
@@ -28,7 +28,17 @@ seedInput=$2
 outDir=$3
 use_jetcalo=$4
 use_calofitting=$5
-nSkip=$6
+if (( $# == 7 )); then
+  doVertexQA=$6
+  nSkip=$7
+else
+  doVertexQA=true
+  nSkip=$6
+fi
+case "$doVertexQA" in
+  true|false|0|1) ;;
+  *) echo "Invalid DO_VERTEX_QA: $doVertexQA" >&2; exit 2 ;;
+esac
 
 if [[ -z "$seedInput" ]]; then
   echo "Seed input path is required." >&2
@@ -48,7 +58,7 @@ cd -- "$_CONDOR_SCRATCH_DIR" || exit 1
 rsync -av "$thisDir"/* . || exit 1
 
 echo "Running $thisScript $*"
-root.exe -n -q -b "Fun4All_LF_jet_seed.C($nEvents,\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$nSkip)"
+root.exe -n -q -b "Fun4All_LF_jet_seed.C($nEvents,\"$seedInput\",\"$outDir\",$use_jetcalo,$use_calofitting,$doVertexQA,$nSkip)"
 rootStatus=$?
 echo "Script done"
 exit "$rootStatus"

@@ -150,9 +150,9 @@ void Fun4All_LF_jet(const int nEvents = 20,
                 const std::string outDir = "./",
                 const bool use_jetcalo = false,
                 const bool use_calofitting = true,
+                const bool doVertexQA = true,
                 const int nSkip = 0,
-                const bool convertSeeds = false,
-                const bool doVertexQA = true)
+                const bool convertSeeds = false)
 {
     auto *se = Fun4AllServer::instance();
     se->Verbosity(1);
