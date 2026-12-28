@@ -73,7 +73,16 @@ inline TString match_branch(const char *stem, int radius_code)
 
 inline TString matched_file_pattern(const TString &input_dir, const char *matching_dir = nullptr)
 {
-  const TString folder = matching_dir ? TString(matching_dir) : analysis_directory(input_dir, "matching") + "/ntuple";
+  TString folder;
+  if (matching_dir && *matching_dir) folder = matching_dir;
+  else
+  {
+    const char *system = is_run3oo(input_dir) ? "run3oo" : "run3pp";
+    const auto leaf = TString(gSystem->BaseName(input_dir.Data()));
+    folder = TString(data_base) + "/" + system + "/match/";
+    if (input_dir.Contains("/merge/")) folder += leaf;
+    else folder += figure_tag() + "/" + leaf;
+  }
   return TString::Format("%s/v0_jet_matched_%%d.root", folder.Data());
 }
 

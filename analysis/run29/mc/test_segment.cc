@@ -17,6 +17,7 @@ int main(int argc,char **argv) try {
         for(int b=0;b<11;b++){
           const string k=string(name)+","+label+","+std::to_string(b)+","+stage;
           pt+=n["E,pt,"+k];eta+=n["E,eta,"+k];
+          if(string(stage)=="T") eta+=n["E,pt,"+k]-n["E,pt,"+name+","+label+","+std::to_string(b)+",A"];
           if (string(label)!="OutsideJC,pt5_inf" && n["E,pt,"+k]!=n["B,"+k])
             throw std::runtime_error("Mismatch in pT counts "+k);
         }

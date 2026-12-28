@@ -19,7 +19,7 @@ namespace lfmc
 namespace
 {
 constexpr int run29 = 29;
-constexpr int schema_version = 2;
+constexpr int schema_version = vertex_schema;
 using Key = std::pair<int, int>;
 const Key no_key{-1, -1};
 
@@ -176,6 +176,8 @@ void bind_v0(TTree& tree, DetailEvent& event, MatchedV0& data, bool writing)
 {
   TreeBinding bind(tree, writing);
   bind_detail(bind, event);
+  MATCH_FIELD(truth_production_z);
+  MATCH_FIELD(reco_pv_z);
   MATCH_FIELD(mother_id);
   MATCH_FIELD(pdg);
   MATCH_FIELD(primary_id);
@@ -222,6 +224,7 @@ void bind_os(TTree& tree, DetailEvent& event, MatchedOS& data, bool writing)
   MATCH_FIELD(mass);
   MATCH_FIELD(region);
   MATCH_FIELD(dr);
+  MATCH_FIELD(reco_pv_z);
 }
 #undef MATCH_FIELD
 
@@ -388,7 +391,7 @@ void MatchWriter::finish()
   if (data.finished) throw std::logic_error("Matched ROOT file already finished");
   TDirectory::TContext directory(data.file.get());
   TParameter<int> version("lfmc_match_version", schema_version);
-  TNamed cuts("lfmc_match_selection","run29-eta07-v0eta11-v2");
+  TNamed cuts("lfmc_match_selection",match_selection);
   TNamed sample("lfmc_match_sample", data.sample.c_str());
   TNamed digest("lfmc_match_digest", data.digest.c_str());
   TParameter<double> threshold("lfmc_match_min_weight", data.min_weight);
@@ -412,7 +415,7 @@ void read_match(const std::string& path, const std::string& sample, const std::s
   MatchedV0 v0_row;
   MatchedOS os_row;
   auto file = open_file(path, "READ");
-  if (std::string(metadata<TNamed>(*file, "lfmc_match_selection").GetTitle()) != "run29-eta07-v0eta11-v2" ||
+  if (std::string(metadata<TNamed>(*file, "lfmc_match_selection").GetTitle()) != match_selection ||
       metadata<TParameter<int>>(*file, "lfmc_match_version").GetVal() != schema_version ||
       metadata<TNamed>(*file, "lfmc_match_sample").GetTitle() != sample ||
       metadata<TNamed>(*file, "lfmc_match_digest").GetTitle() != digest ||

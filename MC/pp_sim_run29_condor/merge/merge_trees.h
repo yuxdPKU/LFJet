@@ -36,6 +36,7 @@ class Writer
       for (const char* name : {"truth_jet", "truth_v0", "hepmc_v0", "decay_finder"}) m_trees.try_emplace(name);
     }
     else if (channel == "mc_track_match") m_trees.try_emplace("TrackTruthMatches");
+    else if (channel=="vertex_qa") m_trees.try_emplace("VertexQA");
     else if (channel == "jet_reco") m_trees.try_emplace("jettree");
     else if (m_optional) m_trees.try_emplace("DecayTree");
     else throw std::invalid_argument("Unexpected ROOT channel " + channel);

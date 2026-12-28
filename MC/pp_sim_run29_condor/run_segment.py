@@ -37,7 +37,7 @@ INSTALL = Path("/sphenix/u/xyu3/install")
 MC_MACROS = ("Fun4All_LF_jet_sim_run29.C", "KFParticle_selections.C")
 LFJET_LIBRARIES = ("libLFJetReco.so", "libLFJetMCWriters.so", "libLFJetVertexSelection.so")
 LFJET_HEADERS = (
-    "LFJetGlobalVertexReco.h", "LFJetVertexSelection.h", "caloTreeGen.h", "JESMCTreeGen.h", "LFJetMCEventKey.h",
+    "LFJetVertexSelection.h", "caloTreeGen.h", "JESMCTreeGen.h", "LFJetMCEventKey.h",
     "LFJetMCTruthWriter.h", "LFJetMCTrackMatchWriter.h",
 )
 RUN = 29
@@ -141,7 +141,7 @@ def verify_output(output, result_path, sample, segment, expected_events):
     handles = []
     summary = {}
     event_branches = ("run", "segment", "event")
-    required_channels = ("mctruth", "mc_track_match", "jet_reco")
+    required_channels = ("mctruth", "mc_track_match", "jet_reco", "vertex_qa")
     expected_paths = {output_file(output, name, segment) for name in (*required_channels, *KFP_CHANNELS)}
     actual_paths = {path for path in output.rglob("*.root") if path.is_file() or path.is_symlink()}
     leftovers = actual_paths - expected_paths
@@ -270,6 +270,17 @@ def verify_output(output, result_path, sample, segment, expected_events):
         summary["jet_event_truth_daughters"] = len(downstream)
         summary["jet_event_matched_truth_daughters"] = downstream_matches
 
+        qa = tree(open_file("vertex_qa"), "VertexQA", ("passed", "selected_svtx_z", "mode"), "vertex_qa")
+        n_pass = 0
+        for vertex in qa:
+            if int(vertex.mode) != 3:
+                raise RuntimeError("unexpected vertex mode")
+            if vertex.passed:
+                n_pass += 1
+                if not abs(vertex.selected_svtx_z) < 10:
+                    raise RuntimeError("invalid selected SVTX")
+        if n_pass != len(jet_events):
+            raise RuntimeError("inconsistent Jet and VertexQA event counts")
         for channel in KFP_CHANNELS:
             candidates_file = open_file(channel, optional=True)
             if not candidates_file:
@@ -351,7 +362,7 @@ def campaign_identity(args):
     }
 
 
-CHANNELS = ("jet_reco", "mctruth", "mc_track_match", *KFP_CHANNELS)
+CHANNELS = ("vertex_qa", "jet_reco", "mctruth", "mc_track_match", *KFP_CHANNELS)
 
 
 def safe_dir(path):

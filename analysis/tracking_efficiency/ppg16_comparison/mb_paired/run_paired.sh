@@ -10,7 +10,7 @@ set -u
 export TMPDIR=/tmp
 export PYTHONDONTWRITEBYTECODE=1
 o=$a/out/MC/run28_controls/MB_newtest_20261216
-snap=$a/out/MC/final_20261215/eta11
+snap=${LFJET_RUN28_SNAPSHOT:?Set an explicit Run 28 eta11 directory for this historical check}
 cd "$src"
 case "${1:-status}" in
   prepare)

@@ -16,7 +16,7 @@
 
 namespace lambda_ks_jet
 {
-inline constexpr char default_dataset[] = "merged_root_jetcalo";
+inline constexpr char default_dataset[] = "merged_root_calofitting";
 inline constexpr char data_base[] = "/sphenix/u/xyu3/hftg01/LFJet";
 
 inline constexpr std::array<int, 7> jet_radii = {2, 3, 4, 5, 6, 7, 8};
@@ -69,7 +69,7 @@ inline std::vector<int> read_run_list(const char *caller, const char *path, cons
 inline TString input_directory(const char *input)
 {
   const TString path = TString(input).Strip(TString::kTrailing, '/');
-  if (path == default_dataset || path == "merged_root_calofitting")
+  if (path == "merged_root_jetcalo" || path == "merged_root_calofitting")
     return TString::Format("%s/run3pp/%s", data_base, path.Data());
   if (path == "run3pp/merged_root_jetcalo" || path == "run3pp/merged_root_calofitting" ||
       path == "run3oo/merged_root_jetcalo" || path == "run3oo/merged_root_calofitting")
@@ -101,7 +101,10 @@ inline TString analysis_directory(const TString &input_dir, const char *stage)
   constexpr char prefix[] = "merged_root_";
   if (mode.BeginsWith(prefix)) mode.Remove(0, sizeof(prefix) - 1);
   const char *dataset = is_run3oo(input_dir) ? "run3oo" : "run3pp";
-  return TString("out/") + figure_tag() + "/" + dataset + "/" + mode + "/" + stage;
+  if (input_dir.Contains("/run3pp/merge/") || input_dir.Contains("/run3oo/merge/"))
+    return TString("out/data/") + mode + "/" + dataset + "/" + stage;
+  if (mode == "calofitting") return TString("out/data/") + figure_tag() + "/" + dataset + "/" + stage;
+  return TString("out/data/") + figure_tag() + "/" + dataset + "/" + mode + "/" + stage;
 }
 
 inline TString qa_directory(const TString &input_dir, const char *channel)

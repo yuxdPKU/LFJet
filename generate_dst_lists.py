@@ -16,13 +16,14 @@ import time
 
 
 PRODUCTION = Path("/sphenix/lustre01/sphnxpro/production/run3pp/physics")
-TRACKING_TAG = "ana585_2026p006_v001"
+TRACKING_TAG = "ana591_2026p007_v001"
+PAIRS_PER_JOB = 50
 CALO_TAG = "pro001_pcdb001_v001"
 TRACK_KIND = "DST_TRKR_TRACKS"
 SEED_KIND = "DST_TRKR_SEED"
 CALO_KIND = "DST_CALOFITTING"
-MANAGED_NAME = re.compile(r"run3pp-\d{8}-calo-\d{5}\.list")
-DEFAULT_TIMEOUT = 300.0
+MANAGED_NAME = re.compile(r"run3pp-\d{8}-calo-\d{5}(?:-\d{5})?\.list")
+DEFAULT_TIMEOUT = 1200.0
 
 
 def tracking_segments(kind):
@@ -65,7 +66,32 @@ def calo_segments(runs):
     return segments_by_run
 
 
+def catalog_segments():
+    """One read-only FileCatalog snapshot for tracks, seeds and fitted towers."""
+    query = f"""
+        SELECT dsttype, runnumber, string_agg(segment::text, ',')
+        FROM public.datasets
+        WHERE dataset = 'run3pp' AND status = 1 AND events > 0 AND size > 0
+          AND ((tag = '{TRACKING_TAG}' AND dsttype IN ('{TRACK_KIND}', '{SEED_KIND}'))
+            OR (tag = '{CALO_TAG}' AND dsttype = '{CALO_KIND}'))
+          AND filename = dsttype || '_run3pp_' || tag || '-' ||
+              lpad(runnumber::text,8,'0') || '-' || lpad(segment::text,5,'0') || '.root'
+        GROUP BY dsttype, runnumber
+    """
+    result = subprocess.run(
+        ["psql", "-X", "-qAt", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-d", "FileCatalog", "-c", query],
+        text=True, stdout=subprocess.PIPE, timeout=180)
+    if result.returncode:
+        raise RuntimeError("FileCatalog query failed.")
+    valid = {kind: {} for kind in (TRACK_KIND, SEED_KIND, CALO_KIND)}
+    for row in result.stdout.splitlines():
+        kind, run, segments = row.split("\t")
+        valid[kind][int(run)] = set(map(int, segments.split(",")))
+    return valid
+
+
 def discover_lists():
+    valid = catalog_segments()
     tracks = tracking_segments(TRACK_KIND)
     print(f"Track DST files: {sum(map(len, tracks.values())):,}", flush=True)
     seeds = tracking_segments(SEED_KIND)
@@ -79,14 +105,19 @@ def discover_lists():
     unmatched_pairs = 0
     for run in sorted(paired_runs):
         groups = defaultdict(list)
-        for segment in sorted(tracks[run] & seeds[run]):
+        paired = tracks[run] & seeds[run]
+        paired &= valid[TRACK_KIND].get(run, set()) & valid[SEED_KIND].get(run, set())
+        for segment in sorted(paired):
             groups[segment // 100].append(segment)
         for calo_segment, segments in groups.items():
-            if calo_segment not in calos.get(run, ()):
+            if (calo_segment not in calos.get(run, ()) or
+                    calo_segment not in valid[CALO_KIND].get(run, ())):
                 unmatched_pairs += len(segments)
                 continue
-            relative = Path(str(run)) / f"run3pp-{run:08d}-calo-{calo_segment:05d}.list"
-            lists[relative] = (run, segments)
+            for first in range(0, len(segments), PAIRS_PER_JOB):
+                block = segments[first:first + PAIRS_PER_JOB]
+                name = f"run3pp-{run:08d}-calo-{calo_segment:05d}-{block[0]:05d}.list"
+                lists[Path(str(run)) / name] = (run, block)
     if not lists:
         raise RuntimeError("No Track–Seed pairs had matching Calo files.")
     pairs = sum(len(segments) for _, segments in lists.values())
@@ -97,7 +128,7 @@ def discover_lists():
 
 
 def list_bytes(run, segments, kind):
-    if not 1 <= len(segments) <= 100:
+    if not 1 <= len(segments) <= PAIRS_PER_JOB or segments[0] // 100 != segments[-1] // 100:
         raise ValueError(f"Run {run} has an invalid Calo group size: {len(segments)}")
     prefix = f"{PRODUCTION}/{TRACKING_TAG}/{kind}/{run}/{kind}_run3pp_{TRACKING_TAG}-{run:08d}-"
     return "".join(f"{prefix}{segment:05d}.root\n" for segment in segments).encode("ascii")
@@ -205,7 +236,8 @@ def publish(lists, pending):
 
 def worker(output, check):
     lists = discover_lists()
-    outputs = [(output / "track_list", TRACK_KIND), (output / "seed_list", SEED_KIND)]
+    outputs = [(output / "track_list_run3pp_ana591", TRACK_KIND),
+               (output / "seed_list_run3pp_ana591", SEED_KIND)]
 
     pending = []
     has_conflicts = False
@@ -295,7 +327,7 @@ def main():
     parser.add_argument("--check", action="store_true",
                         help="compare existing lists with the current inventory without writing")
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent,
-                        help="project root for track_list and seed_list (default: this script's directory)")
+                        help="project root for paired Run 3 p+p ana591 lists (default: this script's directory)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
                         help=f"total time limit in seconds (default: {DEFAULT_TIMEOUT:g})")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
@@ -313,7 +345,7 @@ def main():
         return run_guarded(output, args.check, args.timeout)
     except KeyboardInterrupt:
         return 130
-    except (OSError, RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(exc, file=sys.stderr, flush=True)
         return 1
 

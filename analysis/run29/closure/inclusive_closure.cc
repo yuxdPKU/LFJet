@@ -213,6 +213,7 @@ void scan_os(const OSInput &input, std::size_t index, int expected_segment, bool
   auto bc1 = bind<Int_t>(reader, "track_1_bunch_crossing"), bc2 = bind<Int_t>(reader, "track_2_bunch_crossing");
   auto mvtx1 = bind<UInt_t>(reader, "track_1_MVTX_nHits"), mvtx2 = bind<UInt_t>(reader, "track_2_MVTX_nHits");
   auto intt1 = bind<UInt_t>(reader, "track_1_INTT_nHits"), intt2 = bind<UInt_t>(reader, "track_2_INTT_nHits");
+  auto primary_z=bind<Float_t>(reader, "primary_vertex_z");
   auto mass = bind<Float_t>(reader, kshort ? "K_S0_mass" : "Lambda0_mass");
   auto pt = bind<Float_t>(reader, kshort ? "K_S0_pT" : "Lambda0_pT");
   auto eta = bind<Float_t>(reader, kshort ? "K_S0_pseudorapidity" : "Lambda0_pseudorapidity");
@@ -237,7 +238,7 @@ void scan_os(const OSInput &input, std::size_t index, int expected_segment, bool
     const auto flag = selected.find(*event);
     if (*run != 29 || *segment != expected_segment || flag == selected.end())
       throw std::runtime_error("Unjoined merged OS candidate in original segment " + std::to_string(expected_segment));
-    if (!flag->second || *bc1 != 0 || *bc2 != 0 || !*mvtx1 || !*mvtx2 || !*intt1 || !*intt2 ||
+    if (!flag->second || !lfmc::in_vertex_window(*primary_z) || *bc1 != 0 || *bc2 != 0 || !*mvtx1 || !*mvtx2 || !*intt1 || !*intt2 ||
         !std::isfinite(*phi) || !(std::abs(*eta) < lambda_ks_jet::v0_eta_acceptance))
       continue;
     const int v0_bin = lambda_ks_jet::v0_pt_bin(*pt);
@@ -274,7 +275,7 @@ Scan scan_sample(const fs::path &merged, const std::vector<Block> &compact, cons
     auto file = open(block.file);
     const auto *schema = file->Get<TParameter<int>>("lfmc_match_version");
     const auto *min_weight = file->Get<TParameter<double>>("lfmc_match_min_weight");
-    require(schema && schema->GetVal() == 2 && min_weight && std::isfinite(min_weight->GetVal()) &&
+    require(schema && schema->GetVal() == lfmc::vertex_schema && metadata(*file,"lfmc_match_selection")==lfmc::match_selection && min_weight && std::isfinite(min_weight->GetVal()) &&
                 min_weight->GetVal() >= 0 && metadata(*file, "lfmc_match_sample") == name &&
                 metadata(*file, "lfmc_match_digest") == digest, "Compact provenance differs from merged OS");
     if (!threshold) threshold = min_weight->GetVal();
@@ -372,7 +373,9 @@ std::pair<std::string, Factors> load_inclusive_factors(const fs::path &path)
             "Inclusive factor edges differ from analysis V0 bins");
     for (std::size_t i = 0; i < counts.size(); ++i)
     {
-      f.values[i] = finite_number(row.at(counts[i]));
+      // Closure tests the published fiducial window, not extrapolation to all eta.
+      const bool fid=std::string(counts[i])=="T" && row.count("neff_A");
+      f.values[i] = finite_number(row.at(fid ? "A" : counts[i]));
       require(f.values[i] >= 0, "Negative inclusive " + counts[i] + " count");
     }
     const auto &correction = row.at("correction");
@@ -498,7 +501,7 @@ try
   {
     const auto merged = root / name / "merge" / snapshot;
     const auto ids = read_ids(merged / "segment_list.txt");
-    const auto compact = blocks(root / name / "match" / (snapshot + "_eta07"), ids);
+    const auto compact = blocks(root / name / "match" / (snapshot + "_eta07_z10"), ids);
     if (ids.empty())
     {
       require(!weights.count({name, "all"}), "Existing weights.csv contains a sample absent from the frozen list");

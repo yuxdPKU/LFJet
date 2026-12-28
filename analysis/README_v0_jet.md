@@ -1,12 +1,11 @@
 # Kshort and Lambda in jets
 
-Run the macros from `/sphenix/user/xyu3/LFJet/analysis`. The default
-input is `run3pp/merged_root_jetcalo`. Choose `run3pp/merged_root_calofitting`,
-`run3oo/merged_root_jetcalo`, `run3oo/merged_root_calofitting`, or a full input path.
+Run the macros from `/sphenix/user/xyu3/LFJet/analysis`. The default input is
+`run3pp/merged_root_calofitting`. Pass a full versioned merge path and its run list for production data.
 The common header supplies the run list for the selected collision system.
 The short names `merged_root_jetcalo` and `merged_root_calofitting` select run3pp.
 
-Outputs share `out/<tag>/<collision_system>/<mode>/`. The default tag is the
+CALOFITTING figures share `out/data/<tag>/<collision_system>/`. The default tag is the
 Beijing date in YYYYMMDD format. Set `V0_JET_FIGURE_TAG` before opening
 ROOT to give a preview or processing pass a stable name.
 
@@ -75,7 +74,10 @@ The combined plot is normalized after the run or part counts are added.
 ## Matched ntuple
 
 `matching/build_v0_jet_ntuple.C(input, matching_dir, run_list)` writes
-`matching/ntuple/v0_jet_matched_<run>.root` inside the dataset output tree.
+the matched trees under hftg01 at `LFJet/<system>/match/<version>/v0_jet_matched_<run>.root`
+when the input is `LFJet/<system>/merge/<version>`. Use the frozen `runs.txt`
+from that merge. Figures and fits go to `out/data/<version>/<system>/`.
+Legacy merged_root inputs use `match/<tag>/<input basename>/`. An explicit matching_dir overrides the default.
 The four trees are `ks_os`, `ks_ls`, `lambda_os` and `lambda_ls`, with
 one entry per finite-angle KFP candidate that has an eligible same-event jet
 for at least one of the seven reconstructed radii.
@@ -117,12 +119,9 @@ only that radius. The default BC0 selection requires zero bunch crossing for
 both daughter tracks and writes directly under `matching/plots/Rxx/`. Setting BC0 off writes
 under the radius directory's `allBC/` subdirectory.
 The narrow mass windows are `0.475 < m(K_S^0) < 0.512` and
-`1.110 < m(Lambda) < 1.122` GeV. The four silicon classes
-`match`, `unmatch`, `mix` and `inclusive` each have all-pairs and
-nearest distributions. Each species directory holds `matching.root` and
-four category subdirectories with PNG files and `summary.txt`. The ROOT
-file stores the shared metadata at the top level and the histograms and
-cutflow in the four category directories. The last argument may override
+`1.110 < m(Lambda) < 1.122` GeV. Only the silicon-matched sample is plotted. Each species directory contains
+the PNG files, `summary.txt` and `matching.root`. The ROOT histograms retain the
+`match` key for compatibility with existing readers. The last argument may override
 the matching ntuple directory.
 
 `fit_ks_mass.C` and `fit_lambda_mass.C` read the same matched files.
@@ -145,13 +144,16 @@ with one Gaussian signal and a quadratic Bernstein background. The
 histograms for OS and LS are saved alongside the fit. The signal yield
 and its fit uncertainty are the extended-likelihood signal parameter
 and its error over the full mass fit range.
+For this pass, use RooFit status 0 with a finite yield and uncertainty.
+Display Pearson chi-squared per degree of freedom on the mass plots and
+retain covariance quality in the log. Neither is used to reject a fit.
+An empty spectrum or a failed minimization does not supply a ratio point.
 Each configured V0 pT bin has a ROOT directory and fit status, including
 empty and low-statistics bins. Fit PNGs are named by bin at the group level
 and text results are stored in `fit_result_log/`. The group also has
 `peak_parameters/` with the fitted Gaussian mean and width versus V0 pT.
 For each species and radius, the integrated and V0-pT bin results share one file, `ks_fits.root` or
-`lambda_fits.root`. The file contains both regions, all four silicon
-categories, and the Lambda fit keeps `Combined`, `Lambda` and
+`lambda_fits.root`. The file contains both regions for the silicon-matched sample, and the Lambda fit keeps `Combined`, `Lambda` and
 `LambdaBar` results. Each fit stores its spectrum, state and, when
 available, residual, covariance and signal yield.
 
@@ -165,7 +167,7 @@ calibrated pT > 5 GeV group. Enable `split_jet_pt` to also write the
 `pt5_10` and `pt10_inf` groups.
 
 `plot_fit_yields.C` writes `in_jet`, `out_of_jet` and `in_jet_UEsub`
-for all four silicon categories by default. The subtraction is performed
+for the silicon-matched sample. The legacy value `all` selects the same sample. The subtraction is performed
 on each fitted species yield in each V0 pT bin before forming
 `(N_Lambda + N_LambdaBar)/(2*N_Kshort)` and `N_Lambda/N_LambdaBar`.
 
@@ -182,3 +184,8 @@ Archived fit files retain their original raw plots.
 The PID and conversion utilities and the historical cone-cache validator
 are in `old/`. The historical validator applies to the earlier nearest
 cache format.
+
+For example, the R=0.4 Kshort overview is in `matching/plots/R04/Kshort/nearest_overview.png`.
+The raw ratio is in `ratio/R04/in_jet/lambda_over_2kshort.png`.
+The `fit/inclusive/` subtree contains standalone V0 fits with no jet requirement.
+The separate TG01 `match/<version>/` directory stores the joined events.

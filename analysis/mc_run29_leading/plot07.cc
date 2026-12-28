@@ -1,3 +1,4 @@
+#include "../style/MC29Style.h"
 // Full, pre-slice, leading truth jet spectrum for the 4 Run 29 samples.
 // The input is read and validated by assemble.py before this program is called.
 #include <TCanvas.h>
@@ -72,7 +73,7 @@ void steps(TH1D* h){
 int main(int argc,char**argv)try{
  check(argc==3,"overlay /path/to/manifest.list nsegments");
  int n=stoi(argv[2]);check(n>0&&n<=10000&&n%50==0,"incorrect coverage");
- gROOT->SetBatch(true);gStyle->SetOptStat(0);TH1::AddDirectory(false);
+ lfmcplot::init();TH1::AddDirectory(false);
  array<Data,4> data;array<string,4> names={"MB","Jet10GeV","Jet12GeV","Jet20GeV"};
  array<string,4> legend={"MB","Jet10","Jet12","Jet20"};
  const int boundaries[]={0,10,14,21,32};const char* colors[]={"#075CB4","#07825D","#E07A00","#BC163C"};
@@ -91,8 +92,8 @@ int main(int argc,char**argv)try{
  TH1D *spec[4];
  for(int i=0;i<4;i++){
   auto& d=data[i];
-  auto *h=new TH1D(("dsigma_"+d.sample).c_str(),";Leading truth jet p_{T} (GeV/#it{c});d#sigma/dp_{T} (pb / (GeV/#it{c}))",nb,0,xmax);spec[i]=h;
-  TH1D raw(("events_"+d.sample).c_str(),";Leading truth jet p_{T} (GeV/#it{c});Events",nb,0,xmax);
+  auto *h=new TH1D(("dsigma_"+d.sample).c_str(),";Leading truth jet p_{T} [GeV];d#sigma/dp_{T} [pb/GeV]",nb,0,xmax);spec[i]=h;
+  TH1D raw(("events_"+d.sample).c_str(),";Leading truth jet p_{T} [GeV];Events",nb,0,xmax);
   h->SetLineWidth(3);h->SetLineColor(TColor::GetColor(colors[i]));h->SetFillStyle(0);
   raw.SetFillStyle(0);raw.SetLineColor(h->GetLineColor());raw.SetLineWidth(3);
   // In the plotted shape, unassigned events have no leading pT.
@@ -114,10 +115,10 @@ int main(int argc,char**argv)try{
  const int ink=TColor::GetColor("#17293D"),grey=TColor::GetColor("#596476"),linec=TColor::GetColor("#8A929E");
  TCanvas c("c_run29","Run 29",1900,1100);c.SetCanvasSize(1900,1100);
  c.SetLogy(); c.SetTickx(1);c.SetTicky(1);
- c.SetLeftMargin(.129);c.SetRightMargin(.032);c.SetBottomMargin(.145);c.SetTopMargin(.14);
+ c.SetLeftMargin(.129);c.SetRightMargin(.032);c.SetBottomMargin(.145);c.SetTopMargin(.059);
  auto *frame=c.DrawFrame(0,0.01,xmax,2e12);
- frame->GetXaxis()->SetTitle("Leading truth jet p_{T} (GeV/#it{c})");
- frame->GetYaxis()->SetTitle("d#sigma/dp_{T}  (pb / (GeV/#it{c}))");
+ frame->GetXaxis()->SetTitle("Leading truth jet p_{T} [GeV]");
+ frame->GetYaxis()->SetTitle("d#sigma/dp_{T}  [pb/GeV]");
  frame->GetYaxis()->SetTitleOffset(1.25);frame->GetXaxis()->SetTitleOffset(1.09);
  for(auto *a:{frame->GetXaxis(),frame->GetYaxis()}){
   a->SetLabelColor(ink);a->SetTitleColor(ink);a->SetLabelSize(.032);a->SetTitleSize(.039);
@@ -127,16 +128,18 @@ int main(int argc,char**argv)try{
  for(int i=1;i<=4;i++){
   auto *q=new TLine(boundaries[i],.01,boundaries[i],2e12);
   q->SetLineColor(linec);q->SetLineStyle(7);q->SetLineWidth(2);q->Draw();
-  label(.129+.839*boundaries[i]/xmax,.885,to_string(boundaries[i]),.029,grey,62,22);
+  label(.129+.839*boundaries[i]/xmax,.964,to_string(boundaries[i]),.028,grey,62,22);
  }
  for(auto*h:spec)steps(h);
  c.RedrawAxis();
- TLegend key(.48,.724,.949,.828);key.SetBorderSize(0);key.SetFillStyle(0);key.SetTextSize(.034);key.SetNColumns(4);key.SetTextFont(62);
+ TLegend key(.493,.643,.945,.720);key.SetBorderSize(0);key.SetFillStyle(0);key.SetTextSize(.034);key.SetNColumns(4);key.SetTextFont(42);
  for(int k=0;k<4;k++)key.AddEntry(spec[k],legend[k].c_str(),"l");
  key.Draw();
- label(.126,.956,"Run 29 p+p, R = 0.4, |#eta_{jet}| #leq 0.7",.034,ink,62);
- label(.963,.955,"Before stitching, 0.1 GeV/#it{c} bins",.030,grey,42,32);
- label(.573,.886,"Dashed lines mark proposed boundaries",.026,grey,42);
+ lfmcplot::mark(.50,.881,.043);
+ label(.50,.759,"Run 29, PYTHIA 8, R = 0.4, |#eta_{jet}| #leq 0.7",.032,kBlack);
+ label(.50,.610,"Before stitching, 0.1 GeV bins",.030,kBlack);
+ label(.50,.557,"Dashed lines mark proposed boundaries",.029,kBlack);
+ lfmcplot::finish(c);
  TNamed("Definition","Leading R=0.4 jet among stored jets with |eta| <= 0.7. No jet pT cut. Empty collections counted in exposure only. All overlapping samples shown separately.").Write();
  c.Write();c.SaveAs("leading_truth_overlay.png");c.SaveAs("leading_truth_overlay.pdf");output.Close();
  return 0;

@@ -5,7 +5,7 @@ import base64,contextlib,csv,datetime,hashlib,io,json,math,os,shutil,socket,subp
 A=P('/sphenix/user/xyu3/LFJet/analysis')
 T='final_20261215'
 S=A/'tracking_efficiency'
-F=A/'out/MC'/T/'eta11'
+F=P(os.environ['LFJET_RUN28_SNAPSHOT'])
 D=F/'tracking_efficiency'
 C=A/'out/MC/run28_controls/Jet12GeV_000000_20261215'
 B=P('/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28')

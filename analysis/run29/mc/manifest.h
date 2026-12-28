@@ -6,7 +6,7 @@
 
 namespace lfmc
 {
-inline constexpr char expected_code[] = "53c5eec1e492af046b349c659c46caf61bda0fc71080239500bd79326f5c9ad0";
+inline constexpr char expected_code[] = "59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d";
 
 std::map<std::string, int> planned_segments();
 

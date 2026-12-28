@@ -4,13 +4,11 @@
 #include <fun4all/Fun4AllServer.h>
 
 #include <calotrigger/TriggerRunInfoReco.h>
-#include <globalvertex/GlobalVertexReco.h>
 
 #include <kfparticleqa/QAKFParticle.h>
 #include <kfparticleqa/QAKFParticleTrackPtAsymmetry.h>
 #include <QA.C>
 
-#include <lfjet/LFJetGlobalVertexReco.h>
 #include <lfjet/LFJetVertexSelection.h>
 #include <lfjet/caloTreeGen.h>
 #include <lfjet/JESMCTreeGen.h>
@@ -140,6 +138,10 @@ namespace KFPARTICLE
   std::string jet_output_reco_file = "output_jet.root";
   std::string jet_output_dir;
 
+  std::string vertex_qa_reconstruction_name = "vertex_qa";
+  std::string vertex_qa_output_reco_file;
+  std::string vertex_qa_output_dir;
+
   std::string pipi_mc_decayfinder_name = "LFJetKshortDecay";
   std::string ppi_mc_decayfinder_name = "LFJetLambdaDecay";
 
@@ -241,26 +243,24 @@ namespace KFPARTICLE
   // The pp topology settings are shared by each species' OS and LS channels.
   bool use_pp_v0_topology = true;
 
-  void apply_v0_topology(KFParticle_sPHENIX &candidate, float pp_min_dira)
+  // PPG-16 Polyseed NN pp cuts, shared by both charge combinations.
+  void apply_v0_topology(KFParticle_sPHENIX &candidate, bool is_ks)
   {
-    candidate.setMaximumVertexchi2nDOF(use_pp_v0_topology ? 20.f : lf_cuts_setMaximumVertexchi2nDOF);
-    candidate.setMaximumTrackchi2nDOF(use_pp_v0_topology ? 300.f : cuts_setMaximumTrackchi2nDOF);
-    candidate.setMinDIRA(use_pp_v0_topology ? pp_min_dira : lf_cuts_setMinDIRA);
-    candidate.setMaximumDaughterDCA(use_pp_v0_topology ? 0.50f : lf_cuts_setMaximumDaughterDCA);
-  }
-
-  void apply_ks0_topology(KFParticle_sPHENIX &candidate)
-  {
-    apply_v0_topology(candidate, 0.88f);
-    candidate.setMotherPV_DCA_StdDev(use_pp_v0_topology ? 100.f : cuts_setMotherPV_DCA_StdDev);
-    candidate.setDecayLengthRange(use_pp_v0_topology ? 0.10f : lf_cuts_setDecayLengthRange_min,
-                                  cuts_setDecayLengthRange_max);
-  }
-
-  void apply_lambda_topology(KFParticle_sPHENIX &candidate)
-  {
-    apply_v0_topology(candidate, 0.99f);
-    candidate.setMinTPChits(use_pp_v0_topology ? 20 : lf_cuts_setMinTPChits);
+    const bool pp = use_pp_v0_topology;
+    candidate.setMaximumVertexchi2nDOF(pp ? FLT_MAX : lf_cuts_setMaximumVertexchi2nDOF);
+    candidate.setMaximumTrackchi2nDOF(pp ? FLT_MAX : cuts_setMaximumTrackchi2nDOF);
+    candidate.setMinDIRA(pp ? 0.99f : lf_cuts_setMinDIRA);
+    candidate.setMinTPChits(pp ? 20 : lf_cuts_setMinTPChits);
+    candidate.setMinMVTXhits(pp ? 1 : lf_cuts_setMinMVTXhits);
+    candidate.setMinINTThits(pp ? 1 : lf_cuts_setMinINTThits);
+    candidate.setMaximumDaughterDCA(pp ? 0.025f : lf_cuts_setMaximumDaughterDCA);
+    candidate.setMaximumDaughterDCA_XY(pp ? 1.25f : cuts_setMaximumDaughterDCA_XY);
+    candidate.setMotherPV_DCA_StdDev(pp ? FLT_MAX : cuts_setMotherPV_DCA_StdDev);
+    candidate.setDecayLengthRange(pp ? -1.f : lf_cuts_setDecayLengthRange_min, cuts_setDecayLengthRange_max);
+    candidate.setMaximumMotherVertexVolume(pp ? 1.e-7f : cuts_setMaximumMotherVertexVolume);
+    const auto* mass = is_ks ? KS0_mass : L0_mass;
+    candidate.setMinimumMass(pp ? (is_ks ? 0.20f : 0.88f) : mass[0]);
+    candidate.setMaximumMass(pp ? (is_ks ? 0.70f : 1.35f) : mass[1]);
   }
 
   //Species-dependent light flavor (K_S0, Lambda, Xi) selections.
@@ -285,31 +285,10 @@ namespace KFPARTICLE
     lf_cuts_setMaximumDaughterDCA = 0.05;
   }
 
-  // Run the official vertex association before selecting the jet and KFParticle PV.
-  void register_lfjet_vertex(const std::string& qaFile)
-  {
-    Fun4AllServer *se = Fun4AllServer::instance();
-
-    se->registerSubsystem(new LFJetGlobalVertexReco());
-    auto* pv = new LFJetVertexSelection();
-    pv->setVertexCuts(0, 10.0);
-    pv->setMode(LFJetVertexSelection::Mode::HighestOccupancy);
-    pv->setMaxAbsDeltaZ(6.0);
-    pv->setQAOutput(qaFile);  // empty by default
-
-    se->registerSubsystem(pv);
-
-    dont_use_global_vertex = false;
-  }
-
   void init_kfp_dependencies()
   {
     //dE/dx needs TRKR_CLUSTER and CYLINDERCELLGEOM_SVTX which need to be in the DST or loaded from a geo file
     Fun4AllServer *se = Fun4AllServer::instance();
-  
-    //GlobalVertexReco* gblvertex = new GlobalVertexReco();
-    //gblvertex->Verbosity(VERBOSITY_KFP);
-    //se->registerSubsystem(gblvertex);
   
   
     if (get_trigger_info)
@@ -328,6 +307,25 @@ namespace KFPARTICLE
   
     std::string makeDirectory = "mkdir -p " + output_reco_dir;
     system(makeDirectory.c_str());
+  }
+
+  // Global_Reco() is registered by the calling macro.
+  void register_lfjet_vertex(const bool doVertexQA)
+  {
+    Fun4AllServer *se = Fun4AllServer::instance();
+
+    auto* pv = new LFJetVertexSelection();
+    pv->setVertexCuts(0, 10.0);
+    pv->setMode(LFJetVertexSelection::Mode::SvtxOnly);
+    if (doVertexQA)
+    {
+      create_hf_directories(vertex_qa_reconstruction_name, vertex_qa_output_dir, vertex_qa_output_reco_file);
+      pv->setQAOutput(vertex_qa_output_reco_file);
+    }
+
+    se->registerSubsystem(pv);
+
+    dont_use_global_vertex = false;
   }
 
   void save_jet_info(int data_or_mc = 0)
@@ -452,7 +450,7 @@ namespace KFPARTICLE
   
     //PV to SV cuts
     kfparticle->constrainToPrimaryVertex();
-    apply_ks0_topology(*kfparticle);
+    apply_v0_topology(*kfparticle, true);
     kfparticle->setFlightDistancechi2(cuts_setFlightDistancechi2);
     kfparticle->setMinDIRA_XY(cuts_setMinDIRA_XY);
     kfparticle->setDecayLengthRange_XY(cuts_setDecayLengthRange_XY_min, cuts_setDecayLengthRange_XY_max);
@@ -469,18 +467,11 @@ namespace KFPARTICLE
     kfparticle->setMinimumTrackPV_DCA_StdDev_XY(cuts_setMinimumTrackPV_DCA_StdDev_XY);
     kfparticle->setMinimumTrackPV_DCA(lf_cuts_setMinimumTrackPV_DCA);
     kfparticle->setMinimumTrackPV_DCA_XY(lf_cuts_setMinimumTrackPV_DCA_XY);
-    kfparticle->setMinMVTXhits(lf_cuts_setMinMVTXhits);
-    kfparticle->setMinINTThits(lf_cuts_setMinINTThits);
-    kfparticle->setMinTPChits(lf_cuts_setMinTPChits);
   
     //Vertex parameters
-    kfparticle->setMaximumDaughterDCA_XY(cuts_setMaximumDaughterDCA_XY);
   
     //Parent parameters
     kfparticle->setMotherPT(cuts_setMotherPT);
-    kfparticle->setMinimumMass(KS0_mass[0]);
-    kfparticle->setMaximumMass(KS0_mass[1]);
-    kfparticle->setMaximumMotherVertexVolume(cuts_setMaximumMotherVertexVolume);
     kfparticle->setOutputName(pipi_output_reco_file);
   
     se->registerSubsystem(kfparticle);
@@ -535,7 +526,7 @@ namespace KFPARTICLE
   
     //PV to SV cuts
     kfparticle->constrainToPrimaryVertex();
-    apply_ks0_topology(*kfparticle);
+    apply_v0_topology(*kfparticle, true);
     kfparticle->setFlightDistancechi2(cuts_setFlightDistancechi2);
     kfparticle->setMinDIRA_XY(cuts_setMinDIRA_XY);
     kfparticle->setDecayLengthRange_XY(cuts_setDecayLengthRange_XY_min, cuts_setDecayLengthRange_XY_max);
@@ -552,18 +543,11 @@ namespace KFPARTICLE
     kfparticle->setMinimumTrackPV_DCA_StdDev_XY(cuts_setMinimumTrackPV_DCA_StdDev_XY);
     kfparticle->setMinimumTrackPV_DCA(lf_cuts_setMinimumTrackPV_DCA);
     kfparticle->setMinimumTrackPV_DCA_XY(lf_cuts_setMinimumTrackPV_DCA_XY);
-    kfparticle->setMinMVTXhits(lf_cuts_setMinMVTXhits);
-    kfparticle->setMinINTThits(lf_cuts_setMinINTThits);
-    kfparticle->setMinTPChits(lf_cuts_setMinTPChits);
   
     //Vertex parameters
-    kfparticle->setMaximumDaughterDCA_XY(cuts_setMaximumDaughterDCA_XY);
   
     //Parent parameters
     kfparticle->setMotherPT(cuts_setMotherPT);
-    kfparticle->setMinimumMass(KS0_mass[0]);
-    kfparticle->setMaximumMass(KS0_mass[1]);
-    kfparticle->setMaximumMotherVertexVolume(cuts_setMaximumMotherVertexVolume);
     kfparticle->setOutputName(pipi_likesign_output_reco_file);
   
     se->registerSubsystem(kfparticle);
@@ -688,11 +672,9 @@ namespace KFPARTICLE
   
     //PV to SV cuts
     kfparticle->constrainToPrimaryVertex();
-    apply_lambda_topology(*kfparticle);
-    kfparticle->setMotherPV_DCA_StdDev(cuts_setMotherPV_DCA_StdDev);
+    apply_v0_topology(*kfparticle, false);
     kfparticle->setFlightDistancechi2(cuts_setFlightDistancechi2);
     kfparticle->setMinDIRA_XY(cuts_setMinDIRA_XY);
-    kfparticle->setDecayLengthRange(lf_cuts_setDecayLengthRange_min, cuts_setDecayLengthRange_max);
     kfparticle->setDecayLengthRange_XY(cuts_setDecayLengthRange_XY_min, cuts_setDecayLengthRange_XY_max);
     kfparticle->setDecayTimeRange_XY(cuts_setDecayTimeRange_XY_min, cuts_setDecayTimeRange_XY_max);
     kfparticle->setDecayTimeRange(cuts_setDecayTimeRange_min, cuts_setDecayTimeRange_max);
@@ -707,18 +689,11 @@ namespace KFPARTICLE
     kfparticle->setMinimumTrackPV_DCA_StdDev_XY(cuts_setMinimumTrackPV_DCA_StdDev_XY);
     kfparticle->setMinimumTrackPV_DCA(lf_cuts_setMinimumTrackPV_DCA);
     kfparticle->setMinimumTrackPV_DCA_XY(lf_cuts_setMinimumTrackPV_DCA_XY);
-    kfparticle->setMinMVTXhits(lf_cuts_setMinMVTXhits);
-    kfparticle->setMinINTThits(lf_cuts_setMinINTThits);
-    kfparticle->setMinTPChits(lf_cuts_setMinTPChits);
   
     //Vertex parameters
-    kfparticle->setMaximumDaughterDCA_XY(cuts_setMaximumDaughterDCA_XY);
   
     //Parent parameters
     kfparticle->setMotherPT(cuts_setMotherPT);
-    kfparticle->setMinimumMass(L0_mass[0]);
-    kfparticle->setMaximumMass(L0_mass[1]);
-    kfparticle->setMaximumMotherVertexVolume(cuts_setMaximumMotherVertexVolume);
     kfparticle->setOutputName(ppi_output_reco_file);
   
     se->registerSubsystem(kfparticle);
@@ -773,11 +748,9 @@ namespace KFPARTICLE
   
     //PV to SV cuts
     kfparticle->constrainToPrimaryVertex();
-    apply_lambda_topology(*kfparticle);
-    kfparticle->setMotherPV_DCA_StdDev(cuts_setMotherPV_DCA_StdDev);
+    apply_v0_topology(*kfparticle, false);
     kfparticle->setFlightDistancechi2(cuts_setFlightDistancechi2);
     kfparticle->setMinDIRA_XY(cuts_setMinDIRA_XY);
-    kfparticle->setDecayLengthRange(lf_cuts_setDecayLengthRange_min, cuts_setDecayLengthRange_max);
     kfparticle->setDecayLengthRange_XY(cuts_setDecayLengthRange_XY_min, cuts_setDecayLengthRange_XY_max);
     kfparticle->setDecayTimeRange_XY(cuts_setDecayTimeRange_XY_min, cuts_setDecayTimeRange_XY_max);
     kfparticle->setDecayTimeRange(cuts_setDecayTimeRange_min, cuts_setDecayTimeRange_max);
@@ -792,18 +765,11 @@ namespace KFPARTICLE
     kfparticle->setMinimumTrackPV_DCA_StdDev_XY(cuts_setMinimumTrackPV_DCA_StdDev_XY);
     kfparticle->setMinimumTrackPV_DCA(lf_cuts_setMinimumTrackPV_DCA);
     kfparticle->setMinimumTrackPV_DCA_XY(lf_cuts_setMinimumTrackPV_DCA_XY);
-    kfparticle->setMinMVTXhits(lf_cuts_setMinMVTXhits);
-    kfparticle->setMinINTThits(lf_cuts_setMinINTThits);
-    kfparticle->setMinTPChits(lf_cuts_setMinTPChits);
   
     //Vertex parameters
-    kfparticle->setMaximumDaughterDCA_XY(cuts_setMaximumDaughterDCA_XY);
   
     //Parent parameters
     kfparticle->setMotherPT(cuts_setMotherPT);
-    kfparticle->setMinimumMass(L0_mass[0]);
-    kfparticle->setMaximumMass(L0_mass[1]);
-    kfparticle->setMaximumMotherVertexVolume(cuts_setMaximumMotherVertexVolume);
     kfparticle->setOutputName(ppi_likesign_output_reco_file);
   
     se->registerSubsystem(kfparticle);

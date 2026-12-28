@@ -81,23 +81,25 @@ int go(int argc,char**argv){
     const auto m=unpack(v);double pt=std::hypot(m.px,m.py);
     if(!v.pair||origin(m)!="Primary"||!truth_fiducial(pseudorapidity(m.px,m.py,m.pz),v.truth_production_z)||lambda_ks_jet::v0_pt_bin(pt)<0||pt>=4.||!radius.at({e.event,v.mother_id}))continue;
     int h=v.pdg==310?0:v.pdg==3122?1:2;int b=std::upper_bound(bins.begin(),bins.end(),pt)-bins.begin()-1;
-    bool any=false,hard=false;auto &counts=cnt[h][b];bool a=accepted(m,0.);
+    bool any=false,hard=false;auto &counts=cnt[h][b];
     auto tr=track_pairs(m,events_map[e.event],15.);
     if(tr.pairs.empty()){require(!v.selected,"No MVTX");continue;}
     for(auto &p:tr.pairs){
      auto it=pairs.find({e.event,v.pdg,p.first.id,p.second.id,m.d[0].pdg,m.d[1].pdg});
      if(it!=pairs.end()){any=true;hard|=it->second;}
     }
-    if(a){++counts[2];counts[3]+=any;counts[4]+=hard;}
+    ++counts[2];counts[3]+=any;counts[4]+=hard;
+    // Keep the legacy anyEta columns for downstream CSV readers.
     counts[5]+=hard;
     if(!v.selected)continue;
     require(any,"selected pair not in saved KFP");
     auto ids=std::minmax(v.reco_id[0],v.reco_id[1]);auto item=match.at({e.event,v.pdg,ids.first,ids.second});require(item.second==v.reco_mass,"mass");
-    require(!item.first||hard,"selected hard");counts[6]+=item.first;if(a){++counts[0];counts[1]+=item.first;}
+    require(!item.first||hard,"selected hard");counts[6]+=item.first;++counts[0];counts[1]+=item.first;
    }
   });
  }
  require(events==10000000,"coverage");
+ std::cout<<"MB "<<events<<" events, no truth daughter eta requirement, code "<<expected_code<<std::endl;
  std::ofstream o(argv[2]);o<<"species,bin,low,high,K_page9,K_with_reco_pt20,all_MVTX,saved_MVTX,saved_MVTX_pt20,saved_MVTX_pt20_anyEta,K_pt20_anyEta\n";
  for(int j=0;j<3;j++)for(int b=0;b<16;b++)o<<(j==0?"Kshort":j==1?"Lambda":"LambdaBar")<<','<<b<<','<<bins[b]<<','<<bins[b+1]<<','<<cnt[j][b][0]<<','<<cnt[j][b][1]<<','<<cnt[j][b][2]<<','<<cnt[j][b][3]<<','<<cnt[j][b][4]<<','<<cnt[j][b][5]<<','<<cnt[j][b][6]<<'\n';
  o.close();require(o.good(),"output");return 0;

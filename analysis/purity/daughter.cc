@@ -68,7 +68,7 @@ int go(int argc,char**argv){
    }
    for(const auto&v:vs){
     const auto m=unpack(v);double pt=std::hypot(m.px,m.py);
-    if(!v.selected||!accepted(m,0.)||origin(m)!="Primary"||!truth_fiducial(pseudorapidity(m.px,m.py,m.pz),v.truth_production_z)||lambda_ks_jet::v0_pt_bin(pt)<0||pt>=4.||!radius.at({e.event,v.mother_id}))continue;
+    if(!v.selected||origin(m)!="Primary"||!truth_fiducial(pseudorapidity(m.px,m.py,m.pz),v.truth_production_z)||lambda_ks_jet::v0_pt_bin(pt)<0||pt>=4.||!radius.at({e.event,v.mother_id}))continue;
     int h=v.pdg==310?0:v.pdg==3122?1:2;int b=std::upper_bound(bins.begin(),bins.end(),pt)-bins.begin()-1;
     auto ids=std::minmax(v.reco_id[0],v.reco_id[1]);auto item=match.at({e.event,v.pdg,ids.first,ids.second});require(item.second==v.reco_mass,"mass");
     ++cnt[h][b][0];cnt[h][b][1]+=item.first;

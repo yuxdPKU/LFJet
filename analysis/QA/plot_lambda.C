@@ -1,3 +1,4 @@
+#include "../style/DataPanels.h"
 #include "../include/v0_candidate_categories.h"
 #include "../include/merged_run_inputs.h"
 
@@ -26,11 +27,35 @@
 #include <cmath>
 #include <iostream>
 
+namespace {
+void draw_lambda_qa(TDirectory &file, const TString &folder, bool oo)
+{
+  for (TString sp : {"Lambda0","Lambda","LambdaBar"}) {
+    const TString out=sp=="Lambda0"?folder:folder+"/"+sp;
+    const char *label=sp=="Lambda0"?"#Lambda + #bar{#Lambda}":sp=="Lambda"?"#Lambda":"#bar{#Lambda}";
+    lfplot::candidatePages(file,out,"lambda",sp,label,"1.108 < m < 1.120 GeV",
+                           lambda_ks_jet::v0_pt_edges.data(),oo);
+  }
+  {
+    const TString cat = "match";
+    std::vector<TH1*> h;
+    for (TString sp : {"Lambda0","Lambda","LambdaBar"})
+      h.push_back(lfplot::hist(file,sp+"_mass_"+cat));
+    TCanvas c("species","",1020,800);
+    lfplot::series(h);
+    lfplot::stamp(oo);
+    lfplot::note(.925,.894,lfplot::categoryTitle(cat),.04,32);
+    lfplot::note(.925,.832,"BC0, |#eta| < 1.1, |z_{PV}| < 10 cm",.035,32);
+    lfplot::key(h,{"#Lambda + #bar{#Lambda}","#Lambda","#bar{#Lambda}"},.19,.717,.91,.79,.037,3);
+    lfplot::save(c,folder+"/lambda_mass_species.png");
+  }
+}
+}
+
 void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const char *run_list = nullptr)
 {
+  lfplot::init();
   const TString data_dir = lambda_ks_jet::input_directory(input_dir);
-  const TString legend_header = TString::Format("#it{#bf{sPHENIX}} Internal, %s",
-      lambda_ks_jet::is_run3oo(data_dir) ? "run3oo" : "run3pp");
   const TString figure_dir = lambda_ks_jet::qa_directory(data_dir, "lambda");
   const char *output_dir = figure_dir.Data();
   const TString input_pattern = lambda_ks_jet::file_pattern(data_dir, "ppi");
@@ -108,7 +133,6 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
 
   using Category = lambda_ks_jet::SiliconCategory;
   using lambda_ks_jet::classify_silicon;
-  using lambda_ks_jet::silicon_index;
 
   struct Histograms
   {
@@ -180,19 +204,15 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
     const char *label;
     const char *subdirectory;
     const char *background_label;
-    CategoryHistograms categories[4];
+    CategoryHistograms matched;
     std::array<TH1D, 8> opposite_sign_pt;
     std::array<TH1D, 8> like_sign_pt;
   };
   const auto make_species = [&](const char *name, const char *label, const char *subdirectory,
                                 const char *mass_axis, const char *background_label)
   {
-    return SpeciesHistograms{name, label, subdirectory, background_label, {
-        make_category("inclusive", name, label, mass_axis),
-        make_category("match", name, label, mass_axis),
-        make_category("unmatch", name, label, mass_axis),
-        make_category("mix", name, label, mass_axis)
-    }, make_pt_histograms(name, mass_axis, "match"), make_pt_histograms(name, mass_axis, "match_ls")};
+    return SpeciesHistograms{name, label, subdirectory, background_label,
+        make_category("match", name, label, mass_axis), make_pt_histograms(name, mass_axis, "match"), make_pt_histograms(name, mass_axis, "match_ls")};
   };
   SpeciesHistograms species_histograms[] = {
       make_species("Lambda0", "#Lambda^{0} + #bar{#Lambda}^{0}", "", "M_{p#pi^{-}+c.c.}", "Like-sign Background"),
@@ -211,14 +231,14 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
 
     const Category category = classify_silicon(*nmvtx1, *nmvtx2, *nintt1, *nintt2);
     const bool in_signal_window = *Lambda0_mass > 1.108 && *Lambda0_mass < 1.120;
-    if (in_signal_window) ++n_selected;
+    if (category == Category::Match && in_signal_window) ++n_selected;
 
     const Species species = identify_species(*pdg1, *pdg2);
     const auto fill = [&](SpeciesHistograms &sample)
     {
-      for (Category selection : {Category::Inclusive, category})
+      if (category == Category::Match)
       {
-        auto &histograms = sample.categories[silicon_index(selection)].opposite_sign;
+        auto &histograms = sample.matched.opposite_sign;
         histograms.one_dimensional[0].Fill(*Lambda0_mass);
         histograms.two_dimensional[0].Fill(*Lambda0_pT, *Lambda0_mass);
         histograms.two_dimensional[1].Fill(*Lambda0_pseudorapidity, *Lambda0_mass);
@@ -228,22 +248,20 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
         histograms.two_dimensional[5].Fill(*pairdcaxy, *Lambda0_mass);
         if (std::isfinite(*mother_pv_dca_stddev)) histograms.two_dimensional[6].Fill(*mother_pv_dca_stddev, *Lambda0_mass);
 
-        if (!in_signal_window) continue;
-        if (std::isfinite(*Lambda0_p)) histograms.one_dimensional[1].Fill(*Lambda0_p);
-        if (std::isfinite(*Lambda0_pT)) histograms.one_dimensional[2].Fill(*Lambda0_pT);
-        if (std::isfinite(*Lambda0_pseudorapidity)) histograms.one_dimensional[3].Fill(*Lambda0_pseudorapidity);
-        if (std::isfinite(*Lambda0_phi)) histograms.one_dimensional[4].Fill(*Lambda0_phi);
-        if (std::isfinite(*Lambda0_decayLength)) histograms.one_dimensional[5].Fill(*Lambda0_decayLength);
-        if (std::isfinite(*Lambda0_DIRA)) histograms.one_dimensional[6].Fill(*Lambda0_DIRA);
-        if (std::isfinite(*pairdca)) histograms.one_dimensional[7].Fill(*pairdca);
-        if (std::isfinite(*pairdcaxy)) histograms.one_dimensional[8].Fill(*pairdcaxy);
-        if (std::isfinite(*trackpv_dcaxy1)) histograms.one_dimensional[9].Fill(*trackpv_dcaxy1);
-        if (std::isfinite(*trackpv_dcaxy2)) histograms.one_dimensional[10].Fill(*trackpv_dcaxy2);
-        if (std::isfinite(*mother_pv_dca_stddev)) histograms.one_dimensional[11].Fill(*mother_pv_dca_stddev);
-      }
-
-      if (category == Category::Match)
-      {
+        if (in_signal_window)
+        {
+          if (std::isfinite(*Lambda0_p)) histograms.one_dimensional[1].Fill(*Lambda0_p);
+          if (std::isfinite(*Lambda0_pT)) histograms.one_dimensional[2].Fill(*Lambda0_pT);
+          if (std::isfinite(*Lambda0_pseudorapidity)) histograms.one_dimensional[3].Fill(*Lambda0_pseudorapidity);
+          if (std::isfinite(*Lambda0_phi)) histograms.one_dimensional[4].Fill(*Lambda0_phi);
+          if (std::isfinite(*Lambda0_decayLength)) histograms.one_dimensional[5].Fill(*Lambda0_decayLength);
+          if (std::isfinite(*Lambda0_DIRA)) histograms.one_dimensional[6].Fill(*Lambda0_DIRA);
+          if (std::isfinite(*pairdca)) histograms.one_dimensional[7].Fill(*pairdca);
+          if (std::isfinite(*pairdcaxy)) histograms.one_dimensional[8].Fill(*pairdcaxy);
+          if (std::isfinite(*trackpv_dcaxy1)) histograms.one_dimensional[9].Fill(*trackpv_dcaxy1);
+          if (std::isfinite(*trackpv_dcaxy2)) histograms.one_dimensional[10].Fill(*trackpv_dcaxy2);
+          if (std::isfinite(*mother_pv_dca_stddev)) histograms.one_dimensional[11].Fill(*mother_pv_dca_stddev);
+        }
         const int bin = lambda_ks_jet::v0_pt_bin(*Lambda0_pT);
         if (bin >= 0) sample.opposite_sign_pt[bin].Fill(*Lambda0_mass);
       }
@@ -269,14 +287,14 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
 
     const Category category = classify_silicon(*nmvtx1_ls, *nmvtx2_ls, *nintt1_ls, *nintt2_ls);
     const bool in_signal_window = *Lambda0_mass_ls > 1.108 && *Lambda0_mass_ls < 1.120;
-    if (in_signal_window) ++n_selected_ls;
+    if (category == Category::Match && in_signal_window) ++n_selected_ls;
 
     const Species species = identify_species(*pdg1_ls, *pdg2_ls);
     const auto fill = [&](SpeciesHistograms &sample)
     {
-      for (Category selection : {Category::Inclusive, category})
+      if (category == Category::Match)
       {
-        auto &histograms = sample.categories[silicon_index(selection)].like_sign;
+        auto &histograms = sample.matched.like_sign;
         histograms.one_dimensional[0].Fill(*Lambda0_mass_ls);
         histograms.two_dimensional[0].Fill(*Lambda0_pT_ls, *Lambda0_mass_ls);
         histograms.two_dimensional[1].Fill(*Lambda0_pseudorapidity_ls, *Lambda0_mass_ls);
@@ -286,22 +304,20 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
         histograms.two_dimensional[5].Fill(*pairdcaxy_ls, *Lambda0_mass_ls);
         if (std::isfinite(*mother_pv_dca_stddev_ls)) histograms.two_dimensional[6].Fill(*mother_pv_dca_stddev_ls, *Lambda0_mass_ls);
 
-        if (!in_signal_window) continue;
-        if (std::isfinite(*Lambda0_p_ls)) histograms.one_dimensional[1].Fill(*Lambda0_p_ls);
-        if (std::isfinite(*Lambda0_pT_ls)) histograms.one_dimensional[2].Fill(*Lambda0_pT_ls);
-        if (std::isfinite(*Lambda0_pseudorapidity_ls)) histograms.one_dimensional[3].Fill(*Lambda0_pseudorapidity_ls);
-        if (std::isfinite(*Lambda0_phi_ls)) histograms.one_dimensional[4].Fill(*Lambda0_phi_ls);
-        if (std::isfinite(*Lambda0_decayLength_ls)) histograms.one_dimensional[5].Fill(*Lambda0_decayLength_ls);
-        if (std::isfinite(*Lambda0_DIRA_ls)) histograms.one_dimensional[6].Fill(*Lambda0_DIRA_ls);
-        if (std::isfinite(*pairdca_ls)) histograms.one_dimensional[7].Fill(*pairdca_ls);
-        if (std::isfinite(*pairdcaxy_ls)) histograms.one_dimensional[8].Fill(*pairdcaxy_ls);
-        if (std::isfinite(*trackpv_dcaxy1_ls)) histograms.one_dimensional[9].Fill(*trackpv_dcaxy1_ls);
-        if (std::isfinite(*trackpv_dcaxy2_ls)) histograms.one_dimensional[10].Fill(*trackpv_dcaxy2_ls);
-        if (std::isfinite(*mother_pv_dca_stddev_ls)) histograms.one_dimensional[11].Fill(*mother_pv_dca_stddev_ls);
-      }
-
-      if (category == Category::Match)
-      {
+        if (in_signal_window)
+        {
+          if (std::isfinite(*Lambda0_p_ls)) histograms.one_dimensional[1].Fill(*Lambda0_p_ls);
+          if (std::isfinite(*Lambda0_pT_ls)) histograms.one_dimensional[2].Fill(*Lambda0_pT_ls);
+          if (std::isfinite(*Lambda0_pseudorapidity_ls)) histograms.one_dimensional[3].Fill(*Lambda0_pseudorapidity_ls);
+          if (std::isfinite(*Lambda0_phi_ls)) histograms.one_dimensional[4].Fill(*Lambda0_phi_ls);
+          if (std::isfinite(*Lambda0_decayLength_ls)) histograms.one_dimensional[5].Fill(*Lambda0_decayLength_ls);
+          if (std::isfinite(*Lambda0_DIRA_ls)) histograms.one_dimensional[6].Fill(*Lambda0_DIRA_ls);
+          if (std::isfinite(*pairdca_ls)) histograms.one_dimensional[7].Fill(*pairdca_ls);
+          if (std::isfinite(*pairdcaxy_ls)) histograms.one_dimensional[8].Fill(*pairdcaxy_ls);
+          if (std::isfinite(*trackpv_dcaxy1_ls)) histograms.one_dimensional[9].Fill(*trackpv_dcaxy1_ls);
+          if (std::isfinite(*trackpv_dcaxy2_ls)) histograms.one_dimensional[10].Fill(*trackpv_dcaxy2_ls);
+          if (std::isfinite(*mother_pv_dca_stddev_ls)) histograms.one_dimensional[11].Fill(*mother_pv_dca_stddev_ls);
+        }
         const int bin = lambda_ks_jet::v0_pt_bin(*Lambda0_pT_ls);
         if (bin >= 0) sample.like_sign_pt[bin].Fill(*Lambda0_mass_ls);
       }
@@ -326,7 +342,6 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
   TNamed("input_directory", data_dir.Data()).Write();
   TNamed("input_runs", lambda_ks_jet::format_runs(runs).Data()).Write();
 
-  const bool log_y[12] = {false, true, true, false, false, false, false, false, false, false, false, true};
 
   std::cout << "Candidates read: " << n_read << ", BC0: " << n_bc0
             << ", BC0 + PV z + eta + mass window: " << n_selected << '\n';
@@ -337,258 +352,14 @@ void plot_lambda(const char *input_dir = lambda_ks_jet::default_dataset, const c
     Warning("plot_lambda", "Kept %lld opposite-sign and %lld like-sign candidates with ambiguous proton PDG in the combined sample",
             n_unknown_species, n_unknown_species_ls);
 
-  for (auto &sample : species_histograms)
-  {
-    const TString sample_dir = *sample.subdirectory ? TString::Format("%s/%s", output_dir, sample.subdirectory)
-                                                     : TString(output_dir);
-    gSystem->mkdir(sample_dir.Data(), true);
-
-    for (auto &category : sample.categories)
-    {
-      TCanvas canvas(Form("c_lambda_%s_%s", sample.name, category.name), sample.label, 700, 900);
-      TCanvas overview(Form("c_lambda_overview_%s_%s", sample.name, category.name), sample.label, 800*3, 800*4);
-      overview.Divide(3, 4);
-      TCanvas canvas2D(Form("c2D_lambda_%s_%s", sample.name, category.name), sample.label, 700*2, 900);
-      canvas2D.Divide(2, 1);
-      TCanvas overview2D(Form("c2D_lambda_overview_%s_%s", sample.name, category.name), sample.label, 800*2, 800*7);
-      overview2D.Divide(2, 7);
-
-      for (int i = 0; i < 12; ++i)
-      {
-        TH1D &h = category.opposite_sign.one_dimensional[i];
-        h.SetLineColor(kBlue + 1);
-        h.SetLineWidth(2);
-        h.GetXaxis()->SetTitleSize(0.045);
-        h.GetYaxis()->SetTitleSize(0.045);
-        if (log_y[i] && h.GetMaximum() > 0) h.SetMinimum(0.5);
-        else h.SetMinimum(0.0);
-
-        TH1D &h_ls = category.like_sign.one_dimensional[i];
-        h_ls.SetLineColor(kRed + 1);
-        h_ls.SetLineWidth(2);
-        h_ls.GetXaxis()->SetTitleSize(0.045);
-        h_ls.GetYaxis()->SetTitleSize(0.045);
-        if (log_y[i] && h_ls.GetMaximum() > 0) h_ls.SetMinimum(0.5);
-        else h_ls.SetMinimum(0.0);
-
-        canvas.cd();
-        canvas.SetLeftMargin(0.14);
-        canvas.SetBottomMargin(0.14);
-        canvas.SetTopMargin(0.3);
-        canvas.SetLogy(log_y[i] && h.GetMaximum() > 0);
-        h.Draw("hist");
-        h_ls.Draw("hist same");
-
-        TLegend legend(0.1, 0.75, 0.5, 0.9);
-        legend.SetBorderSize(0);
-        legend.SetFillStyle(0);
-        legend.SetTextSize(0.03);
-        legend.SetTextFont(42);
-        legend.SetHeader(legend_header);
-        legend.AddEntry(&h, sample.label, "l");
-        legend.AddEntry(&h_ls, sample.background_label, "l");
-        legend.Draw();
-
-        canvas.SaveAs(Form("%s/%s.png", sample_dir.Data(), h.GetName()));
-
-        overview.cd(i + 1);
-        gPad->SetLeftMargin(0.14);
-        gPad->SetBottomMargin(0.14);
-        gPad->SetLogy(log_y[i] && h.GetMaximum() > 0);
-        h.Draw("hist");
-        h_ls.Draw("hist same");
-
-        output.cd();
-        h.Write();
-        h_ls.Write();
-        std::cout << h.GetName() << ": entries=" << h.GetEntries()
-                  << ", underflow=" << h.GetBinContent(0)
-                  << ", overflow=" << h.GetBinContent(h.GetNbinsX() + 1) << '\n';
-        std::cout << h_ls.GetName() << ": entries=" << h_ls.GetEntries()
-                  << ", underflow=" << h_ls.GetBinContent(0)
-                  << ", overflow=" << h_ls.GetBinContent(h_ls.GetNbinsX() + 1) << '\n';
-
+  for (auto &sample : species_histograms) {
+    for (auto *set : {&sample.matched.opposite_sign,&sample.matched.like_sign}) {
+        for (auto &h : set->one_dimensional) h.Write();
+        for (auto &h : set->two_dimensional) h.Write();
       }
-      overview.SaveAs(Form("%s/lambda_distributions_%s.png", sample_dir.Data(), category.name));
-
-      for (int i = 0; i < 7; ++i)
-      {
-        TH2D &h = category.opposite_sign.two_dimensional[i];
-        h.GetXaxis()->SetTitleSize(0.045);
-        h.GetYaxis()->SetTitleSize(0.045);
-
-        TH2D &h_ls = category.like_sign.two_dimensional[i];
-        h_ls.GetXaxis()->SetTitleSize(0.045);
-        h_ls.GetYaxis()->SetTitleSize(0.045);
-
-        canvas2D.cd(1);
-        gPad->SetLeftMargin(0.14);
-        gPad->SetBottomMargin(0.14);
-        gPad->SetTopMargin(0.3);
-        h.Draw("colz");
-
-        TLegend legend_1(0.1, 0.75, 0.5, 0.9);
-        legend_1.SetBorderSize(0);
-        legend_1.SetFillStyle(0);
-        legend_1.SetTextSize(0.03);
-        legend_1.SetTextFont(42);
-        legend_1.SetHeader(legend_header);
-        legend_1.AddEntry(&h, sample.label, "F");
-        legend_1.Draw();
-
-        canvas2D.cd(2);
-        gPad->SetLeftMargin(0.14);
-        gPad->SetBottomMargin(0.14);
-        gPad->SetTopMargin(0.3);
-        h_ls.Draw("colz");
-
-        TLegend legend_2(0.1, 0.75, 0.5, 0.9);
-        legend_2.SetBorderSize(0);
-        legend_2.SetFillStyle(0);
-        legend_2.SetTextSize(0.03);
-        legend_2.SetTextFont(42);
-        legend_2.SetHeader(legend_header);
-        legend_2.AddEntry(&h_ls, sample.background_label, "F");
-        legend_2.Draw();
-
-        canvas2D.SaveAs(Form("%s/%s.png", sample_dir.Data(), h.GetName()));
-
-        overview2D.cd(2*i + 1);
-        gPad->SetLeftMargin(0.14);
-        gPad->SetBottomMargin(0.14);
-        h.Draw("colz");
-
-        overview2D.cd(2*i + 2);
-        gPad->SetLeftMargin(0.14);
-        gPad->SetBottomMargin(0.14);
-        h_ls.Draw("colz");
-
-        output.cd();
-        h.Write();
-        h_ls.Write();
-      }
-      overview2D.SaveAs(Form("%s/lambda_2Ddistributions_%s.png", sample_dir.Data(), category.name));
-    }
-
-    TCanvas canvas_match_ptbins(Form("c_lambda_match_ptbins_%s", sample.name), sample.label, 800*3, 800*3);
-    canvas_match_ptbins.Divide(3, 3);
-
-    std::array<TH1D, 8> os_minus_ls;
-    TCanvas canvas_difference(Form("c_lambda_os_minus_ls_%s", sample.name), "Opposite-sign minus like-sign", 800*3, 800*3);
-    canvas_difference.Divide(3, 3);
-
-    const auto draw_pt_range = [&](int i)
-    {
-      TLatex pt_label;
-      pt_label.SetNDC();
-      pt_label.SetTextAlign(22);
-      pt_label.SetTextFont(42);
-      pt_label.SetTextSize(0.046);
-      const double label_x = (gPad->GetLeftMargin() + 1 - gPad->GetRightMargin()) / 2;
-      const double label_y = 1 - gPad->GetTopMargin() / 2;
-      pt_label.DrawLatex(label_x, label_y, Form("%.1f < p_{T} < %.1f GeV/c", lambda_ks_jet::v0_pt_edges[i], lambda_ks_jet::v0_pt_edges[i + 1]));
-    };
-
-    for (int i = 0; i < 8; ++i)
-    {
-      TH1D &h = sample.opposite_sign_pt[i];
-      h.SetLineColor(kBlue + 1);
-      h.SetLineWidth(2);
-      h.GetXaxis()->SetTitleSize(0.045);
-      h.GetYaxis()->SetTitleSize(0.045);
-      if (h.GetMaximum() > 0) h.SetMinimum(0.5);
-      else h.SetMinimum(0.0);
-
-      TH1D &h_ls = sample.like_sign_pt[i];
-      h_ls.SetLineColor(kRed + 1);
-      h_ls.SetLineWidth(2);
-      h_ls.GetXaxis()->SetTitleSize(0.045);
-      h_ls.GetYaxis()->SetTitleSize(0.045);
-      if (h_ls.GetMaximum() > 0) h_ls.SetMinimum(0.5);
-      else h_ls.SetMinimum(0.0);
-
-      canvas_match_ptbins.cd(i + 1);
-      canvas_match_ptbins.SetLeftMargin(0.14);
-      canvas_match_ptbins.SetBottomMargin(0.14);
-      gPad->SetTopMargin(0.12);
-      gPad->SetLogy(false);
-      h.Draw("hist");
-      h_ls.Draw("hist same");
-
-      TLegend legend(0.1, 0.75, 0.5, 0.9);
-      legend.SetBorderSize(0);
-      legend.SetFillStyle(0);
-      legend.SetTextSize(0.03);
-      legend.SetTextFont(42);
-      legend.SetHeader(legend_header);
-      legend.AddEntry(&h, sample.label, "l");
-      legend.AddEntry(&h_ls, sample.background_label, "l");
-      legend.DrawClone();
-
-      draw_pt_range(i);
-
-      auto &difference = os_minus_ls[i];
-      difference = h;
-      difference.SetDirectory(nullptr);
-      difference.SetName(Form("%s_os_minus_ls", h.GetName()));
-      if (difference.GetSumw2N() == 0) difference.Sumw2();
-      difference.Add(&h_ls, -1.0);
-      difference.SetMinimum();
-      difference.SetMaximum();
-      difference.GetYaxis()->SetTitle("OS - LS candidates");
-      const double low = std::min(0.0, difference.GetMinimum());
-      const double high = std::max(0.0, difference.GetMaximum());
-      const double padding = 0.08 * std::max(1.0, high - low);
-      difference.SetMinimum(low - padding);
-      difference.SetMaximum(high + padding);
-
-      canvas_difference.cd(i + 1);
-      gPad->SetTopMargin(0.12);
-      gPad->SetLogy(false);
-      difference.Draw("hist");
-      TLine zero(difference.GetXaxis()->GetXmin(), 0, difference.GetXaxis()->GetXmax(), 0);
-      zero.SetLineColor(kGray + 2);
-      zero.SetLineStyle(2);
-      zero.DrawClone();
-      draw_pt_range(i);
-
-      output.cd();
-      h.Write();
-      h_ls.Write();
-    }
-    canvas_match_ptbins.SaveAs(Form("%s/lambda_mass_distributions_ptbins.png", sample_dir.Data()));
-    canvas_difference.SaveAs(Form("%s/lambda_mass_distributions_ptbins_os_minus_ls.png", sample_dir.Data()));
+    for (auto &h : sample.opposite_sign_pt) h.Write();
+    for (auto &h : sample.like_sign_pt) h.Write();
   }
-
-  for (const Category category : {Category::Inclusive, Category::Match, Category::Unmatch, Category::Mix})
-  {
-    auto &combined_category = species_histograms[Combined].categories[silicon_index(category)];
-    TH1D combined(combined_category.opposite_sign.one_dimensional[0]);
-    TH1D lambda(species_histograms[Lambda].categories[silicon_index(category)].opposite_sign.one_dimensional[0]);
-    TH1D lambda_bar(species_histograms[LambdaBar].categories[silicon_index(category)].opposite_sign.one_dimensional[0]);
-    combined.SetDirectory(nullptr);
-    lambda.SetDirectory(nullptr);
-    lambda_bar.SetDirectory(nullptr);
-    TCanvas comparison(Form("c_lambda_species_%s", combined_category.name), "Lambda and Lambdabar mass", 900, 700);
-    comparison.SetTopMargin(0.2);
-    combined.SetLineColor(kBlack);
-    lambda.SetLineColor(kBlue + 1);
-    lambda_bar.SetLineColor(kRed + 1);
-    const double ymax = std::max({combined.GetMaximum(), lambda.GetMaximum(), lambda_bar.GetMaximum()});
-    combined.SetMaximum(ymax > 0 ? 1.15 * ymax : 1.0);
-    combined.Draw("hist");
-    lambda.Draw("hist same");
-    lambda_bar.Draw("hist same");
-    TLegend legend(0.15, 0.81, 0.85, 0.93);
-    legend.SetBorderSize(0);
-    legend.SetFillStyle(0);
-    legend.SetNColumns(3);
-    legend.AddEntry(&combined, species_histograms[Combined].label, "l");
-    legend.AddEntry(&lambda, species_histograms[Lambda].label, "l");
-    legend.AddEntry(&lambda_bar, species_histograms[LambdaBar].label, "l");
-    legend.Draw();
-    comparison.SaveAs(Form("%s/lambda_mass_species_%s.png", output_dir, combined_category.name));
-  }
-
-  std::cout << "Saved plots and lambda_histograms.root in " << output_dir << std::endl;
+  output.Flush();
+  draw_lambda_qa(output,figure_dir,lambda_ks_jet::is_run3oo(data_dir));
 }

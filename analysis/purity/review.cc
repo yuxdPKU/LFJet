@@ -12,7 +12,12 @@ namespace purity {
 using namespace lfmc;
 using Count=long long;
 constexpr int bins=200;
-constexpr int nStages=13;
+// Same strict, double-precision endpoints as matching/plot_v0_jet.C.
+constexpr double ksLow=0.475, ksHigh=0.512, lambdaLow=1.110, lambdaHigh=1.122;
+inline bool signal_mass(int pdg, double m){
+ return pdg==310 ? (m>ksLow && m<ksHigh) : (m>lambdaLow && m<lambdaHigh);
+}
+constexpr int nStages=20;
 using Row=std::array<Count,nStages>;
 // Counts and event-level second moments. A candidate can contribute only once per projection.
 struct Sum {Row y{},y2{}; void fill(const Row& row){for(int i=0;i<nStages;i++){y[i]+=row[i];y2[i]+=row[i]*row[i];}}};
@@ -41,6 +46,10 @@ struct Raw {
  int id,tid,pid;bool has,valid,target;short bc;unsigned rid,mv,it;float wt;
  Mother m{};double xyz[3];Vec<int> ds,pdgs;
  std::map<int,Evt> evs;
+ // match_events omits unmatched truth outside the mother acceptance.
+ // Add these mothers to T from truth_v0, including those with no reco row.
+ struct OutsideMother { int pdg,pt_bin; double eta,phi; };
+ std::map<int,vector<OutsideMother>> outside;
  Count before[3]{},pass[3]{},nchecked=0;
  int seg=-1;
  Raw(fs::path folder,string sample):
@@ -59,11 +68,11 @@ struct Raw {
   ds.bind(u,"g4_daughter_ids");pdgs.bind(u,"g4_daughter_pdgs");
  }
  void finish(){
-  require(evs.empty()&&seg==9999,"event join incomplete");
+  require(evs.empty()&&outside.empty()&&seg==9999,"event join incomplete");
   for(auto c:{&pi.ch,&ppi.ch,&t,&l})require(c->rows.pos==c->rows.n,"incomplete raw input");
  }
  void load(int s){
-  require(evs.empty()&&seg+1==s,"missing event in match_events");seg=s;
+  require(evs.empty()&&outside.empty()&&seg+1==s,"missing event in match_events");seg=s;
   for(auto *q:{&pi,&ppi}){
    auto &r=*q;auto &c=r.ch;
    c.begin(seg);
@@ -97,6 +106,13 @@ struct Raw {
   t.begin(seg);
   for(Count i=0;i<t.count;++i){
    t.next();
+   const int pt_bin=lambda_ks_jet::v0_pt_bin(std::hypot(m.px,m.py));
+   if(target && pt_bin>=0 && in_vertex_window(xyz[2]) && origin(m)=="Primary"){
+    const double eta=pseudorapidity(m.px,m.py,m.pz);
+    require(std::isfinite(eta),"non-finite truth mother eta");
+    if(std::abs(eta)>=lambda_ks_jet::v0_eta_acceptance)
+     outside[t.event].push_back({m.pdg,pt_bin,eta,std::atan2(m.py,m.px)});
+   }
    auto it0=evs.find(t.event);if(it0==evs.end())continue;
    auto&e=it0->second.ev;
    if(e.links.empty()||!e.links.count(ds.at(0))||!e.links.count(ds.at(1)))continue;
@@ -115,10 +131,19 @@ struct Hist {
  std::map<Key,Row> this_event;
  void end(){for(auto &v:this_event)sums[v.first].fill(v.second);this_event.clear();}
  void add(const int h,int cone,bool ref,float jp,double dr,bool isMB,bool slice,
-          int pt,int eta,int mass,const Row& r){
+          int pt,int eta,int mass,const Row& r,bool signal=false){
   auto put=[&](int z){
-   auto axis=[&](int a,int b){auto &w=this_event[{z,h,a,b}];for(int i=0;i<nStages;i++)w[i]+=r[i];};
-   axis(0,pt);axis(1,eta);axis(2,0);if(mass>=0)axis(3,mass);
+   auto axis=[&](int a,int b){
+    auto &w=this_event[{z,h,a,b}];
+    // Truth efficiencies never use a reco signal window. Keep the full mass
+    // spectrum including sidebands and store wide counts as a separate audit.
+    for(int i=0;i<6;i++)w[i]+=r[i];
+    for(int i=6;i<13;i++){
+     if(a==3 || signal)w[i]+=r[i];
+     w[i+7]+=r[i];
+    }
+   };
+   axis(0,pt);if(eta>=0)axis(1,eta);axis(2,0);if(mass>=0)axis(3,mass);
   };
   if(isMB)put(0);
   if(!slice)return;
@@ -133,7 +158,9 @@ struct Hist {
  void save(const fs::path& fn,const string& sample){
   std::ofstream o(fn);o.exceptions(std::ios::badbit|std::ios::failbit);
   o<<"sample,region,species,axis,bin";
-  const char* cols[]={"T","A","M","S","K","F","all","matched","remaining","prompt","best","outside_truth","both_pt20"};
+  const char* cols[]={"T","A","Pair","S","F","M","all","matched","remaining","prompt","best","outside_truth","both_pt20",
+   "all_wide","matched_wide","remaining_wide","prompt_wide","best_wide","outside_truth_wide","both_pt20_wide"};
+  static_assert(std::size(cols)==nStages);
   for(auto c:cols)o<<","<<c<<","<<c<<"2";
   o<<"\n";
   for(auto &[k,v]:sums){
@@ -141,7 +168,9 @@ struct Hist {
    o<<sample<<","<<groups[z]<<","<<(h==0?"Kshort":h==1?"Lambda":"LambdaBar")<<","<<(a==0?"pt":a==1?"eta":a==2?"all":"mass")<<","<<b;
    const auto&w=v.y;
    require(w[6]==w[7]+w[8]&&w[7]>=w[9]&&w[7]>=w[10]&&w[8]>=w[11]&&w[6]>=w[12],"reco nesting");
-   require(w[0]>=w[1]&&w[1]>=w[2]&&w[2]>=w[3]&&w[3]>=w[4]&&w[0]>=w[5]&&w[5]>=w[4],"truth nesting");
+   for(int i=6;i<13;i++)require(w[i]<=w[i+7] && (a!=3 || w[i]==w[i+7]),"window nesting");
+   require(w[13]==w[14]+w[15],"wide mass partition");
+   require(w[0]>=w[1]&&w[1]>=w[2]&&w[2]>=w[3]&&w[3]>=w[4]&&w[2]==w[5],"truth nesting");
    for(int j=0;j<nStages;j++)o<<","<<w[j]<<","<<v.y2[j];
    o<<"\n";
   }
@@ -153,6 +182,8 @@ int go(int argc,char**argv){
  const fs::path base=argv[1];const string s=argv[2];
  const std::map<string,std::pair<double,double>> edges{{"MB",{0,10}},{"Jet10GeV",{10,14}},{"Jet12GeV",{14,21}},{"Jet20GeV",{21,32}}};
  auto [low,high]=edges.at(s);bool mb=s=="MB";auto dir=base/s;
+ std::cout<<"Purity only: strict mass windows (GeV) Kshort ("<<ksLow<<","<<ksHigh<<") Lambda and anti-Lambda ("<<lambdaLow<<","<<lambdaHigh<<")"<<std::endl;
+ std::cout<<"Input code "<<expected_code<<"; T before mother eta; A=mother |eta|<1.1; tracking=Pair/A; selection=F/Pair; total=F/T"<<std::endl;
  Raw raw(dir/"merge/full_40000",s);Hist hist;
  Count input=0,kept=0,selected=0,matched=0,best=0,checkOS=0;
  for(int st=0;st<10000;st+=500){
@@ -166,6 +197,16 @@ int go(int argc,char**argv){
    const lambda_ks_jet::Jet jt{e.truth_jet_pt,e.truth_jet_eta,e.truth_jet_phi},jr{e.reco_jet_pt,e.reco_jet_eta,e.reco_jet_phi};
    const Ref ref=e.reco_ref?Ref(jr):std::nullopt;
    std::set<std::array<unsigned,2>> canonical;
+   // The eta plot is confined to |eta|<1.1. Never clamp outer entries into its edge bins.
+   const auto outer=raw.outside.find(e.event);
+   if(outer!=raw.outside.end()){
+    Row denominator{};denominator[0]=1;
+    for(const auto &m:outer->second){
+     const double dr=e.truth_ref?lambda_ks_jet::jet_pair(m.eta,m.phi,jt).dr:NAN;
+     hist.add(species_number(m.pdg),Outside,e.truth_ref,e.truth_jet_pt,dr,mb,keep,m.pt_bin,-1,-1,denominator);
+    }
+    raw.outside.erase(outer);
+   }
    for(const auto&v:vs){
     auto m=unpack(v);double eta=pseudorapidity(v.px,v.py,v.pz);
     if(!truth_fiducial(eta,v.truth_production_z))continue;
@@ -175,8 +216,8 @@ int go(int argc,char**argv){
     }
     int bt=lambda_ks_jet::v0_pt_bin(std::hypot(v.px,v.py));
     if(bt<0||origin(m)!="Primary")continue;
-    bool a=accepted(m,0.);
-    Row x{};x[0]=1;x[1]=a;x[2]=a&&v.pair;x[3]=a&&v.silicon_pair;x[4]=a&&v.selected;x[5]=v.selected;
+    // This leg counts fiducial mothers in both T and A. No truth daughter cuts.
+    Row x{};x[0]=x[1]=1;x[2]=x[5]=v.pair;x[3]=v.silicon_pair;x[4]=v.selected;
     auto dr=e.truth_ref?lambda_ks_jet::jet_pair(eta,std::atan2(v.py,v.px),jt).dr:NAN;
     hist.add(species_number(v.pdg),v.truth_region,e.truth_ref,e.truth_jet_pt,dr,mb,keep,bt,eb(eta),-1,x);
    }
@@ -200,7 +241,7 @@ int go(int argc,char**argv){
      Row x{}; x[6]=1;x[7]=ok;x[8]=!ok;x[9]=prompt;x[10]=exact;x[11]=any&&!ok;x[12]=r.pt20;
      float tmp=0;int reg=lfmc::cone(ref,c.eta,c.phi,tmp);rawCone+=reg!=0;
      auto dr=ref?lambda_ks_jet::jet_pair(c.eta,c.phi,jr).dr:NAN;
-     hist.add(h,reg,e.reco_ref,e.reco_jet_pt,dr,mb,keep,p,eb(c.eta),b,x);
+     hist.add(h,reg,e.reco_ref,e.reco_jet_pt,dr,mb,keep,p,eb(c.eta),b,x,signal_mass(c.pdg,c.mass));
     }
     raw.evs.erase(it);
    }
@@ -219,4 +260,3 @@ int go(int argc,char**argv){
 }
 }
 int main(int argc,char**argv)try{return purity::go(argc,argv);}catch(const std::exception&e){std::cerr<<e.what()<<std::endl;return 2;}
-

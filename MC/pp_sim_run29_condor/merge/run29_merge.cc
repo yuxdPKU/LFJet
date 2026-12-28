@@ -16,11 +16,11 @@ namespace lfmerge
 namespace fs = std::filesystem;
 namespace json = boost::json;
 using std::string;
-constexpr char digest[]="c3557b183245b8a8fc1ca7fd493e5e583db09cb1e77854e383f91a8466d2f55b";
+constexpr char digest[]="59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d";
 const std::map<string,string> generators{{"MB","pythia8_Detroit"},{"Jet10GeV","pythia8_Jet10"},
     {"Jet12GeV","pythia8_Jet12"},{"Jet20GeV","pythia8_Jet20"}};
 const std::set<string> channels{"pipi_reco","ppi_reco","pipi_likesign_reco","ppi_likesign_reco",
-                               "jet_reco","mctruth","mc_track_match"};
+                               "jet_reco","mctruth","mc_track_match","vertex_qa"};
 
 string padded(int i,int width)
 {
@@ -73,6 +73,7 @@ Product product(const json::object &marker, const string &channel, int segment)
       p.entries[name]=counts.at(name).as_int64();
   else if (channel=="mc_track_match") p.entries["TrackTruthMatches"]=counts.at("TrackTruthMatches").as_int64();
   else if (channel=="jet_reco") p.entries["jettree"]=counts.at("jet_events").as_int64();
+  else if (channel=="vertex_qa") p.entries["VertexQA"]=counts.at("vertex_qa").as_int64();
   else p.entries["DecayTree"]=counts.at(channel).as_int64();
   for (const auto &item:p.entries) require(item.second>=0,"Invalid count for "+item.first);
   const auto &files=marker.at("files").as_object();

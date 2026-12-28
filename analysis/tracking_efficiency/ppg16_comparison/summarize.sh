@@ -8,7 +8,7 @@ fi
 export TMPDIR=/tmp
 source /opt/sphenix/core/bin/sphenix_setup.sh -n new.5 >/dev/null
 set -u
-snap=$a/out/MC/final_20261215/eta11
+snap=${LFJET_RUN28_SNAPSHOT:?Set an explicit Run 28 eta11 directory for this historical check}
 out=$a/out/MC/run28_controls/ppg16_comparison_20261216
 cd "$out"
 sha256sum --quiet -c scan.sha256

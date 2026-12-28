@@ -16,8 +16,8 @@ void export_root(const char *input_dir, const char *output)
   const fs::path source = fs::path(input_dir)/"bins.csv", path(output);
   if (fs::is_symlink(path) || fs::weakly_canonical(path)==fs::weakly_canonical(source))
     throw std::runtime_error("Unsafe output file");
-  const Fields quantities=split_fields("T A M K F Same R XiCharged XiNeutral Other Unknown acceptance "
-                                      "tracking selection inside_efficiency efficiency same_efficiency "
+  const Fields quantities=split_fields("T A Pair F Same R XiCharged XiNeutral Other Unknown acceptance "
+                                      "tracking tracking_error selection efficiency same_efficiency "
                                       "xi_fraction correction neff_T neff_R",' ');
   Fields required=split_fields("sample fold species jet region bin low high",' ');
   required.insert(required.end(),quantities.begin(),quantities.end());
@@ -70,11 +70,11 @@ void export_root(const char *input_dir, const char *output)
     const Row notes{
       {"source",fs::absolute(source).string()},
       {"folder_order","sample/fold/species/jet/region"},
-      {"axis","V0 transverse momentum in GeV/c. Bin index in ROOT starts at 1."},
+      {"axis","V0 transverse momentum in GeV. Bin index in ROOT starts at 1."},
       {"contents","Undefined or absent values are NaN."},
-      {"uncertainties","No histogram errors estimated. See sumw2 columns in bins.csv."},
+      {"uncertainties","tracking_error uses the Pair-A overlap. See sumw2 columns in bins.csv for counts."},
       {"population","Conditional on a complete recorded charged decay. Other and unknown origins are separate."},
-      {"selection","A/T acceptance, M/A tracking, K/M selection including BC0, MVTX, INTT and KFParticle."},
+      {"selection","Truth mother |production z|<=10 cm. Independent reco KFP |primary_vertex_z|<=10 cm. A/T acceptance, Pair/A tracking factor, F/Pair selection, F/T total. T before mother eta, A requires |etaV0|<1.1. No truth daughter eta cut. The correction targets A. F selection including BC0, MVTX, INTT and KFParticle."},
       {"preview","Only nominal/all factors enter data corrections."}};
     for (const auto &[key,value]:notes)
     {
@@ -94,7 +94,7 @@ void export_root(const char *input_dir, const char *output)
       for (std::size_t col=0;col<quantities.size();++col)
       {
         const auto &name=quantities[col];
-        TH1D h(name.c_str(),(name+";V^{0} p_{T} (GeV/c);"+name).c_str(),nbins,edges.data());
+        TH1D h(name.c_str(),(name+";V^{0} p_{T} [GeV];"+name).c_str(),nbins,edges.data());
         h.SetDirectory(nullptr);
         h.SetStats(false);
         if (!h.GetSumw2N()) h.Sumw2();

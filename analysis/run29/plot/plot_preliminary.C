@@ -1,3 +1,5 @@
+#include "../../style/MC29Style.h"
+#include "../include/PairEfficiency.h"
 // Preliminary Run 29 efficiency, closure, and data correction plots.
 #include "../include/lfjet_csv.h"
 #include "../include/v0_candidate_categories.h"
@@ -82,9 +84,9 @@ double sum(const Row &row, const std::vector<std::string> &terms, const std::str
 
 std::string jet_label(const std::string &jet)
 {
-  if (jet == "pt5_inf") return "Jet p_{T} > 5 GeV/c";
-  if (jet == "pt5_10") return "5 < jet p_{T} #leq 10 GeV/c";
-  if (jet == "pt10_inf") return "Jet p_{T} > 10 GeV/c";
+  if (jet == "pt5_inf") return "Jet p_{T} > 5 GeV";
+  if (jet == "pt5_10") return "5 < jet p_{T} #leq 10 GeV";
+  if (jet == "pt10_inf") return "Jet p_{T} > 10 GeV";
   return "Inclusive V^{0}";
 }
 
@@ -134,6 +136,21 @@ void add_metric(Series &series, const Row &row, const Metric &metric)
   if (!std::isfinite(den) || den <= 0.) return;
   const double p = metric.value.empty() ? sum(row, metric.numerator) / den : number(row, metric.value);
   if (!std::isfinite(p)) return;
+  if (metric.value=="acceptance" && lfmcplot::contained(row.at("region")))
+  {
+    if (number(row,"A")!=den || p!=1.) throw std::runtime_error("Contained cones must satisfy A=T");
+    series.points.push_back(bin_point(row,"low","high",1.,0.,0.));
+    return;
+  }
+  if (metric.value=="tracking")
+  {
+    const double pair=number(row,"Pair");
+    const double err=lfmcplot::pair_over_acceptance_error(pair,den,number(row,"sumw2_Pair"),number(row,"sumw2_A"));
+    if (std::abs(pair/den-p)>1.e-9*std::max(1.,p))
+      throw std::runtime_error("Pair/A mismatch. Update the MC summary table.");
+    series.points.push_back(bin_point(row,"low","high",p,err,err));
+    return;
+  }
   if (p < -1e-9 || p > 1 + 1e-9)
     throw std::runtime_error("Fraction outside [0, 1] in " + metric.value);
   const double variance = sum(row, metric.denominator, "sumw2_");
@@ -175,9 +192,9 @@ void label(double x, double y, const std::string &text, double size, int color =
 TPad &layout(TCanvas &canvas, int columns, int rows, const std::string &title, const std::string &footnote)
 {
   canvas.cd();
-  label(.047, .953, title, .031, kBlack, 62);
-  label(.047, .918, "sPHENIX Internal  #upoint  p+p, #sqrt{s} = 200 GeV  #upoint  anti-k_{T}, R = 0.4",
-        .019, kGray + 2);
+  const bool data=title.find("data")!=std::string::npos || title.find("Data")!=std::string::npos;
+  lfmcplot::mark(.04,.967,.029,!data);
+  lfmcplot::label(.956,.949,title,.028,32);
   label(.047, .023, footnote, .018, kGray + 2);
   auto *grid = new TPad((std::string(canvas.GetName()) + "_grid").c_str(), "", .018, .053, .986, .891);
   grid->SetBit(TObject::kCanDelete);
@@ -189,8 +206,7 @@ TPad &layout(TCanvas &canvas, int columns, int rows, const std::string &title, c
 void save(TCanvas &canvas, const Path &base)
 {
   std::filesystem::create_directories(base.parent_path());
-  canvas.Modified();
-  canvas.Update();
+  lfmcplot::finish(canvas);
   for (const auto *extension : {".png", ".pdf", ".root"})
   {
     const auto file = base.string() + extension;
@@ -224,13 +240,13 @@ TGraphAsymmErrors &draw_series(const Series &series)
 
 enum class Axis { Fraction, Count, Relative, Ratio };
 
-void draw_panel(TVirtualPad &pad, const Panel &panel, const char *y_title, Axis mode)
+void draw_panel(TVirtualPad &pad, const Panel &panel, const char *y_title, Axis mode, bool single=false)
 {
   pad.SetLeftMargin(.17);
   pad.SetRightMargin(.05);
-  pad.SetTopMargin(.13);
+  pad.SetTopMargin(single ? .06 : .13);
   pad.SetBottomMargin(.17);
-  pad.SetTicks();
+  pad.SetTicks(1,1);
   double lo = 0., hi = mode == Axis::Relative ? 1. : 0.;
   for (const auto &series : panel.series)
     for (const auto &p : series.points)
@@ -239,11 +255,11 @@ void draw_panel(TVirtualPad &pad, const Panel &panel, const char *y_title, Axis 
       hi = std::max(hi, p.y + p.upper);
     }
   const double span = std::max(1e-9, hi - lo);
-  const double ymax = mode == Axis::Fraction ? 1.28 : hi + .32 * (span > 1e-8 ? span : 1.);
+  const double ymax = mode == Axis::Fraction ? std::max(1.28,hi+.35*span) : hi + .32 * (span > 1e-8 ? span : 1.);
   const double ymin = lo < 0 ? lo - .06 * span : 0.;
-  auto *frame = pad.DrawFrame(pt_edges.front(), ymin, pt_edges.back(), ymax);
+  auto *frame = pad.DrawFrame(pt_edges.front(), ymin, pt_edges.back(), single ? std::max(ymax,hi+.61*span) : ymax);
   frame->SetStats(false);
-  frame->GetXaxis()->SetTitle("V^{0} p_{T} (GeV/c)");
+  frame->GetXaxis()->SetTitle("V^{0} p_{T} [GeV]");
   frame->GetYaxis()->SetTitle(y_title);
   for (auto *axis : {frame->GetXaxis(), frame->GetYaxis()})
   {
@@ -254,7 +270,11 @@ void draw_panel(TVirtualPad &pad, const Panel &panel, const char *y_title, Axis 
   }
   frame->GetYaxis()->SetTitleOffset(1.38);
   frame->GetYaxis()->SetMaxDigits(3);
-  label(.17, .924, panel.title, .045, kBlack, 62);
+  if(single){
+    frame->GetXaxis()->SetTitleSize(.043);
+    frame->GetXaxis()->SetTitleOffset(1.08);
+    frame->GetXaxis()->CenterTitle();
+  } else label(.17, .924, panel.title, .045, kBlack, 42);
   if (mode == Axis::Relative && ymin <= 1. && ymax >= 1.)
   {
     auto *line = new TLine(pt_edges.front(), 1., pt_edges.back(), 1.);
@@ -265,12 +285,12 @@ void draw_panel(TVirtualPad &pad, const Panel &panel, const char *y_title, Axis 
   }
 
   int shown = 0;
-  auto *legend = new TLegend(.19, .74, .935, .866);
+  auto *legend = single ? new TLegend(.577,.777,.939,.916) : new TLegend(.19,.74,.935,.866);
   legend->SetBorderSize(0);
   legend->SetFillStyle(0);
   legend->SetTextFont(42);
   legend->SetTextSize(.036);
-  legend->SetNColumns(panel.series.size() > 3 ? 2 : 3);
+  legend->SetNColumns(single ? 2 : (panel.series.size() > 3 ? 2 : 3));
   for (const auto &series : panel.series)
     if (!series.points.empty())
     {
@@ -297,6 +317,17 @@ void draw_panels(const std::vector<Panel> &panels, int columns, const char *y_ti
   const auto name = base.parent_path().filename().string() + "_" + base.stem().string();
   TCanvas canvas(name.c_str(), "", columns == 1 ? 900 : (columns == 2 ? 1320 : 1520),
                  rows == 1 ? 570 : (rows == 2 ? 895 : 1200));
+  if (panels.size()==1 && mode==Axis::Fraction)
+  {
+    canvas.SetCanvasSize(1120,820);
+    draw_panel(canvas,panels.front(),y_title,mode,true);
+    lfmcplot::mark(.195,.889,.038);
+    lfmcplot::label(.195,.775,title,.034);
+    lfmcplot::label(.195,.72,"Run 29, |z| #leq 10 cm, all truth #eta in T",.029);
+    lfmcplot::label(.17,.019,footnote,.023);
+    save(canvas,base);
+    return;
+  }
   auto &grid = layout(canvas, columns, rows, title, footnote);
   for (std::size_t i = 0; i < panels.size(); ++i)
     draw_panel(*grid.cd(i + 1), panels[i], y_title, mode);
@@ -322,10 +353,10 @@ const Rows &lookup(const Index &index, const std::string &species, const std::st
   return group == index.end() ? empty : group->second;
 }
 
-constexpr auto mc_note = "Weighted Run 29 MC  #upoint  68% effective-count Wilson intervals  #upoint  No marker for undefined bins";
-constexpr auto closure_note = "Run 29 MC test fold  #upoint  Corrections from the train fold  #upoint  Empty and invalid bins omitted";
-constexpr auto fit_note = "Run 29 MC test fold  #upoint  Fit-only errors where available  #upoint  Empty and invalid bins omitted";
-constexpr auto data_note = "Run 29 MC corrections  #upoint  Fit-only statistical errors  #upoint  Undefined bins omitted";
+constexpr auto mc_note = "Weighted Run 29 MC  #bullet  68% effective-count Wilson intervals  #bullet  No marker for undefined bins";
+constexpr auto closure_note = "Run 29 MC test fold  #bullet  Corrections from the train fold  #bullet  Empty and invalid bins omitted";
+constexpr auto fit_note = "Run 29 MC test fold  #bullet  Fit-only errors where available  #bullet  Empty and invalid bins omitted";
+constexpr auto data_note = "Run 29 MC corrections  #bullet  Fit-only statistical errors  #bullet  Undefined bins omitted";
 
 void plot_efficiency(const Index &index, const Metric &metric, const char *y_title, const Path &out)
 {
@@ -345,7 +376,10 @@ void plot_efficiency(const Index &index, const Metric &metric, const char *y_tit
     if (jet == "all") add_cone("Inclusive");
     else for (const auto &region : cones) add_cone(region);
     draw_panels(panels, jet == "all" ? 1 : 2, y_title, Axis::Fraction, std::string(y_title) + "  |  " + jet_label(jet),
-                mc_note, out / (jet == "all" ? "inclusive" : jet));
+                metric.value=="tracking" ? "Pair/A with covariance. A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut." :
+                metric.value=="acceptance" ? "A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut. JC and PC contained by geometry." :
+                "A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut. Weighted 68% Wilson intervals.",
+                out / (jet == "all" ? "inclusive" : jet));
   }
 }
 
@@ -447,10 +481,10 @@ void heatmap(TVirtualPad &pad, const std::array<std::array<double, NY>, NX> &cou
              const std::string &title, const char *x_title, const char *y_title)
 {
   pad.SetLeftMargin(.18);
-  pad.SetRightMargin(.16);
+  pad.SetRightMargin(.184);
   pad.SetBottomMargin(.21);
   pad.SetTopMargin(.12);
-  pad.SetTicks();
+  pad.SetTicks(1,1);
   auto *matrix = new TH2D((std::string(pad.GetName()) + "_matrix").c_str(), "", NX, 0, NX, NY, 0, NY);
   matrix->SetDirectory(nullptr);
   matrix->SetBit(TObject::kCanDelete);
@@ -523,12 +557,12 @@ void plot_response(const Response &response, const Path &out)
       const auto name = std::string(s.key) + "_" + jet;
       TCanvas canvas(("response_" + name).c_str(), "", 1370, 970);
       auto &grid = layout(canvas, 2, 2, std::string(s.label) + " primary V^{0} response  |  " + jet_label(jet),
-                          "Run 29 MC  #upoint  Percent per truth column  #upoint  Hatched columns have no support  #upoint  Outside includes losses or migrations");
+                          "Run 29 MC  #bullet  Percent per truth column  #bullet  Hatched columns have no support  #bullet  Outside includes losses or migrations");
       heatmap(*grid.cd(1), data.cone, truth_regions, reco_regions, "Cone migration and loss", "Truth cone", "Reco outcome");
       heatmap(*grid.cd(2), data.jet, jet_bins, jet_bins, "Jet-bin migration among selected pairs",
-              "Truth jet p_{T} (GeV/c)", "Reco jet p_{T} (GeV/c)");
-      heatmap(*grid.cd(3), data.momentum[0], pt, reco_pt, "JC p_{T} migration", "Truth V^{0} p_{T} (GeV/c)", "Reco V^{0} p_{T} (GeV/c)");
-      heatmap(*grid.cd(4), data.momentum[1], pt, reco_pt, "Pooled PC p_{T} migration", "Truth V^{0} p_{T} (GeV/c)", "Reco V^{0} p_{T} (GeV/c)");
+              "Truth jet p_{T} [GeV]", "Reco jet p_{T} [GeV]");
+      heatmap(*grid.cd(3), data.momentum[0], pt, reco_pt, "JC p_{T} migration", "Truth V^{0} p_{T} [GeV]", "Reco V^{0} p_{T} [GeV]");
+      heatmap(*grid.cd(4), data.momentum[1], pt, reco_pt, "Pooled PC p_{T} migration", "Truth V^{0} p_{T} [GeV]", "Reco V^{0} p_{T} [GeV]");
       save(canvas, out / name);
     }
 }
@@ -593,7 +627,7 @@ void plot_closures(const Index &index, const Path &out, bool fit)
       matched.push_back(std::move(fit_to_matched));
     }
     draw_panels(matched, 3, "Fitted / matched yield", Axis::Relative, "Reconstructed signal  |  " + jet_label(jet),
-                "All selected opposite-sign fits / truth-matched primary + #Xi  #upoint  Fit-only errors where available",
+                "All selected opposite-sign fits / truth-matched primary + #Xi  #bullet  Fit-only errors where available",
                 out / ("fit_vs_matched_" + jet));
   }
 }
@@ -621,13 +655,13 @@ void plot_data(const Rows &rows, const Path &out)
       yields.push_back(std::move(panel));
     }
     draw_panels(yields, 2, "Yield per bin", Axis::Count, "Data yield corrections  |  " + jet_label(jet),
-                std::string("Charged decay channels  #upoint  ") + data_note, out / "corrected_yields" / ("stages_" + jet));
+                std::string("Charged decay channels  #bullet  ") + data_note, out / "corrected_yields" / ("stages_" + jet));
 
     Panel final_yield{"JC #minus PC / 2", {}};
     for (const auto &s : species) add_series(s, "", false, final_yield, s);
     add_series(lambda_sum, "", false, final_yield, lambda_sum);
     draw_panels({final_yield}, 1, "Corrected yield per bin", Axis::Count, "Final data yields  |  " + jet_label(jet),
-                std::string("Branching fractions restored  #upoint  ") + data_note, out / "corrected_yields" / jet);
+                std::string("Branching fractions restored  #bullet  ") + data_note, out / "corrected_yields" / jet);
 
     for (const auto &ratio : ratios)
     {
@@ -639,9 +673,9 @@ void plot_data(const Rows &rows, const Path &out)
       final_ratios.push_back(std::move(final));
     }
     draw_panels(staged_ratios, 2, "Ratio", Axis::Ratio, "Data ratio corrections  |  " + jet_label(jet),
-                std::string("Charged decay channels  #upoint  ") + data_note, out / "ratio" / ("stages_" + jet));
+                std::string("Charged decay channels  #bullet  ") + data_note, out / "ratio" / ("stages_" + jet));
     draw_panels(final_ratios, 2, "Corrected ratio", Axis::Ratio, "Final data ratios  |  " + jet_label(jet),
-                std::string("JC #minus PC / 2, with branching fractions restored  #upoint  ") + data_note, out / "ratio" / jet);
+                std::string("JC #minus PC / 2, with branching fractions restored  #bullet  ") + data_note, out / "ratio" / jet);
   }
 }
 
@@ -665,10 +699,10 @@ void plot_preliminary(const char *input_dir, const char *output_dir, const char 
   const lfmc::Fields keys{"sample", "fold", "species", "region", "jet", "bin", "low", "high"};
   const auto index = index_rows(lfmc::read_csv((in / "bins.csv").string(), keys), combined, "all");
   if (index.empty()) throw std::runtime_error(std::string("No all-fold MC bins for ") + combined);
-  gStyle->SetPalette(kViridis);
-  plot_efficiency(index, {"acceptance", {"A"}, {"T"}}, "Geometric acceptance A / T", out / "geometric_acceptance");
-  plot_efficiency(index, {"tracking", {"M"}, {"A"}}, "Tracking efficiency M / A", out / "tracking_efficiency");
-  plot_efficiency(index, {"selection", {"K"}, {"M"}}, "Selection efficiency K / M", out / "selection_efficiency");
+  lfmcplot::init();
+  plot_efficiency(index, {"acceptance", {"A"}, {"T"}}, "Mother acceptance A / T", out / "geometric_acceptance");
+  plot_efficiency(index, {"tracking", {"Pair"}, {"A"}}, "Tracking efficiency Pair / A", out / "tracking_efficiency");
+  plot_efficiency(index, {"selection", {"F"}, {"Pair"}}, "Selection efficiency F / Pair", out / "selection_efficiency");
   plot_efficiency(index, {"efficiency", {"F"}, {"T"}}, "Total efficiency F / T", out / "total_efficiency");
   plot_feed_down(index, out / "feed_down");
   plot_response(read_response(in / "response.csv", combined), out / "response");

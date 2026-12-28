@@ -1,3 +1,4 @@
+#include "../style/DataPanels.h"
 #include "../include/merged_run_inputs.h"
 
 #include <TCanvas.h>
@@ -295,47 +296,42 @@ void add_partial(QAResults &data, const TString &path, const TString &pattern)
     data.counts[i] += count(TString("vertex/") + vertex_counts[i], i >= JetsSVTXMBD);
 }
 
-void draw_qa_label(const TString &header, int radius = 0, double text_size = 0.036)
+void jet_frame(TH1D& h, const TString& folder, bool oo, int radius=0)
 {
-  gPad->SetTopMargin(radius > 0 ? 0.15 : 0.10);
-  const double x = 1.0 - gPad->GetRightMargin();
-  constexpr double y = 0.98;
-  TLatex label;
-  label.SetNDC();
-  label.SetTextAlign(33);
-  label.SetTextFont(42);
-  label.SetTextSize(text_size);
-  label.DrawLatex(x, y, header);
-  if (radius > 0)
-    label.DrawLatex(x, y - 1.25 * text_size, TString::Format("anti-#it{k}_{T} R = %.1f", radius / 10.0));
+  const TString key=h.GetName();
+  const bool log=key.EndsWith("_e") || key.EndsWith("_et") || key.EndsWith("_pt") ||
+                 key.EndsWith("_pt_calib") || key.BeginsWith("signed_energy");
+  TCanvas c("jet_frame","",1024,808);
+  lfplot::series({&h},log);
+  lfplot::stamp(oo);
+  TString cut="All events";
+  if(radius) cut=key=="signed_energy_all"?"Before trigger selection":"Trigger selected";
+  if(key=="jet_vertex_category_fraction")cut="Trigger selected, all jet radii";
+  if(key=="jet_z_valid")cut="Events with a valid jet vertex";
+  lfplot::note(.927,.894,radius?Form("Anti-k_{T} R = %.1f, |#eta_{jet}| #leq 0.7",radius*.1):"Jet vertex",.038,32);
+  lfplot::note(.927,.831,cut,.036,32);
+  if(key=="jet_vertex_category_fraction")lfplot::note(.20,.759,"Fractions only, no uncertainties stored",.032);
+  lfplot::save(c,folder+"/"+key+".png");
 }
 
 void draw_histograms(const TString &folder, TH1D *hist, unsigned size, const char *overview_name,
                      const TString &header, int radius = 0)
 {
-  TCanvas canvas("c_jet_qa", "Jet QA", 900, 700);
-  TCanvas overview("c_jet_qa_overview", "Jet QA", 1600, 1600);
-  overview.Divide(3, (size + 2) / 3);
-  for (unsigned i = 0; i < size; ++i)
-  {
-    auto &h = hist[i];
-    h.SetLineColor(kBlue + 1);
-    h.SetLineWidth(2);
-    const TString name = h.GetName();
-    const bool log = h.GetMaximum() > 0 && (name.EndsWith("_e") || name.EndsWith("_et") ||
-        name.EndsWith("_pt") || name.EndsWith("_pt_calib") || name.BeginsWith("signed_energy"));
-    h.SetMinimum(log ? 0.5 : 0.0);
-    canvas.cd();
-    canvas.SetLogy(log);
-    h.Draw("hist");
-    draw_qa_label(header, radius);
-    canvas.SaveAs(folder + "/" + name + ".png");
-    overview.cd(i + 1);
-    gPad->SetLogy(log);
-    h.Draw("hist");
-    draw_qa_label(header, radius, 0.046);
+  const bool oo=header.Contains("run3oo");
+  TCanvas overview("c_jet_qa_overview","",1850,radius?2770:1460);
+  lfplot::shared(oo,radius?Form("Anti-k_{T} R = %.1f",radius*.1):"Jet vertex",
+                  radius?"|#eta_{jet}| #leq 0.7, triggered":"Event level");
+  for(unsigned i=0;i<size;++i){
+    auto &h=hist[i];
+    jet_frame(h,folder,oo,radius);
+    const TString name=h.GetName();
+    const bool log=name.EndsWith("_e")||name.EndsWith("_et")||name.EndsWith("_pt")||
+       name.EndsWith("_pt_calib")||name.BeginsWith("signed_energy");
+    lfplot::panel(overview,i,3,(size+2)/3);
+    lfplot::series({&h},log,true);
+    lfplot::note(.31,.927,Form("(%c) %s",'a'+i,name=="signed_energy_all"?"Before trigger cut":""),.047);
   }
-  overview.SaveAs(folder + "/" + overview_name);
+  lfplot::save(overview,folder+"/"+overview_name);
 }
 
 void plot_vertex_categories(const QAResults &data, const TString &folder, const TString &header)
@@ -369,12 +365,7 @@ void plot_vertex_categories(const QAResults &data, const TString &folder, const 
   hist.SetEntries(total);
   hist.Write();
 
-  TCanvas canvas("c_jet_vertex_categories", "Jet vertex categories", 900, 700);
-  canvas.SetLeftMargin(0.15);
-  canvas.SetBottomMargin(0.15);
-  hist.Draw("hist");
-  draw_qa_label(header);
-  canvas.SaveAs(folder + "/jet_vertex_category_fraction.png");
+  jet_frame(hist,folder,header.Contains("run3oo"));
 }
 
 void write_qa(QAResults &data, const TString &folder, const TString &pattern, const TString &dataset)
@@ -424,6 +415,7 @@ void plot_jet(const char *input = lambda_ks_jet::default_dataset, int part = -2,
               const char *work = nullptr, const char *output = nullptr, const char *run_list = nullptr)
 {
   using namespace lambda_ks_jet;
+  lfplot::init();
   const auto dataset = input_directory(input);
   const auto requested = read_run_list("plot_jet", run_list, dataset);
   if (requested.empty()) return;

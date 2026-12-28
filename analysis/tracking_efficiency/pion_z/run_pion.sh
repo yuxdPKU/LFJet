@@ -8,7 +8,7 @@ source /opt/sphenix/core/bin/sphenix_setup.sh -n new.5 >/dev/null
 set -u
 ulimit -c 0
 src=$a/tracking_efficiency/pion_z
-snap=$a/out/MC/final_20261215/eta11
+snap=${LFJET_RUN28_SNAPSHOT:?Set an explicit Run 28 eta11 directory for this historical check}
 q=$snap/tracking_efficiency/pion_z
 cd "$q"
 mkdir .combine.lock

@@ -1,3 +1,4 @@
+#include "../../style/MC29Style.h"
 // Individual cone efficiency and truth primary-vertex diagnostic figures.
 #include "efficiency_grid.C"
 
@@ -45,7 +46,7 @@ bool in_scope(const Row &row, const std::string &sample, const std::string &jet)
 
 Efficiency read_efficiency(const fs::path &path, const std::string &sample, const std::string &jet)
 {
-  lfmc::Fields fields{"sample", "fold", "species", "region", "jet", "bin", "low", "high"};
+  lfmc::Fields fields{"sumw2_Pair","sample", "fold", "species", "region", "jet", "bin", "low", "high"};
   for (const auto &metric : definitions)
   {
     for (const auto *field : {metric.field, metric.numerator, metric.denominator})
@@ -92,7 +93,7 @@ void save(TCanvas &canvas, const fs::path &base)
 
 std::string subtitle(const Cone &cone, const std::string &jet)
 {
-  return std::string(cone.heading) + (std::string(cone.name) == "Inclusive" ? "" : "  #upoint  " + lfjet_grid::jet_label(jet));
+  return std::string(cone.heading) + (std::string(cone.name) == "Inclusive" ? "" : "  #bullet  " + lfjet_grid::jet_label(jet));
 }
 
 void efficiency_plot(const fs::path &out, const Cone &cone, const std::string &jet,
@@ -101,11 +102,11 @@ void efficiency_plot(const fs::path &out, const Cone &cone, const std::string &j
   const auto name = std::string("efficiency_") + cone.filename;
   TCanvas canvas(name.c_str(), "", 1680, 945);
   canvas.SetCanvasSize(1680, 945);
-  title(.035, .944, "sPHENIX Internal", .023, kGray + 3, 62);
+  lfmcplot::mark(.035,.973,.022);
   lfjet_grid::legend(canvas);
   title(.035, .884, subtitle(cone, jet), .035, kBlack, 62);
-  title(.035, .048, "Run 29 MDC2 p+p   #upoint   anti-k_{T}, R = 0.4", .021, kGray + 2);
-  title(.965, .048, "Efficiencies 68% weighted intervals   #upoint   Ratios central only", .02, kGray + 2, 42, 31);
+  title(.035, .048, "Run 29 MDC2 p+p   #bullet   anti-k_{T}, R = 0.4", .021, kGray + 2);
+  title(.965, .048, "A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut   #bullet   Ratios central only", .02, kGray + 2, 42, 31);
   double maximum = 1.2;
   for (const auto &bin : data[2])
     for (const auto &point : bin)
@@ -127,7 +128,7 @@ void efficiency_plot(const fs::path &out, const Cone &cone, const std::string &j
 
 struct ZCounts
 {
-  double total = 0., selected = 0., selected_inside = 0., pair = 0., pair_inside = 0., variance = 0.;
+  double accepted = 0., selected = 0., pair = 0., variance = 0., pair_variance = 0.;
 };
 
 using ZBin = std::pair<double, double>;
@@ -137,7 +138,7 @@ using ZCones = std::map<std::string, std::array<ZSeries, 3>>;
 ZCones read_pvz(const fs::path &path, const std::string &sample, const std::string &jet)
 {
   const lfmc::Fields fields{"sample", "fold", "species", "region", "jet", "z_low", "z_high", "bin",
-                            "T", "F", "K", "Pair", "M", "sumw2_T"};
+                            "A", "F", "Pair", "sumw2_A", "sumw2_Pair"};
   ZCones data;
   std::set<std::tuple<std::string, std::string, double, double, int>> seen;
   for (const auto &row : lfmc::read_csv(path.string(), fields))
@@ -158,12 +159,11 @@ ZCones read_pvz(const fs::path &path, const std::string &sample, const std::stri
       return amount;
     };
     auto &sum = data[region][match - names.begin()][{lo, hi}];
-    sum.total += number("T");
+    sum.accepted += number("A");
     sum.selected += number("F");
-    sum.selected_inside += number("K");
     sum.pair += number("Pair");
-    sum.pair_inside += number("M");
-    sum.variance += number("sumw2_T");
+    sum.variance += number("sumw2_A");
+    sum.pair_variance += number("sumw2_Pair");
   }
   for (const auto &[region, species] : data)
     for (const auto &series : species)
@@ -178,19 +178,18 @@ ZCones read_pvz(const fs::path &path, const std::string &sample, const std::stri
   return data;
 }
 
-Estimate outside(const ZCounts &count, bool fraction)
+Estimate truth_fraction(const ZCounts &count, bool final_selection)
 {
-  if (count.total <= 0.) return {};
-  const auto nonnegative_difference = [](double first, double second) {
-    if (second > first + 1.e-9 * std::max(first, 1.))
-      throw std::runtime_error("Outside-acceptance count has inconsistent nested selections");
-    return std::max(0., first - second);
-  };
-  if (!fraction) return {nonnegative_difference(count.pair, count.pair_inside), lfjet_grid::nan, lfjet_grid::nan};
-  const double v = nonnegative_difference(count.selected, count.selected_inside);
-  const Row ratio{{"fraction", lfmc::number(v / count.total)}, {"outside", lfmc::number(v)},
-                  {"T", lfmc::number(count.total)}, {"sumw2_T", lfmc::number(count.variance)}};
-  return lfjet_grid::read_efficiency(ratio, {"fraction", "fraction", "outside", "T", "", "", 0});
+  if (count.accepted <= 0.) return {};
+  if(!final_selection) {
+    const double v=count.pair/count.accepted;
+    const double e=lfmcplot::pair_over_acceptance_error(count.pair,count.accepted,count.pair_variance,count.variance);
+    return {v,v-e,v+e};
+  }
+  const double v=count.selected;
+  const Row ratio{{"fraction", lfmc::number(v/count.accepted)}, {"num",lfmc::number(v)},
+                  {"A",lfmc::number(count.accepted)},{"sumw2_A",lfmc::number(count.variance)}};
+  return lfjet_grid::read_efficiency(ratio, {"fraction","fraction","num","A","","",0});
 }
 
 void pvz_panel(TPad &pad, const std::array<ZSeries, 3> &data, bool fraction)
@@ -201,21 +200,24 @@ void pvz_panel(TPad &pad, const std::array<ZSeries, 3> &data, bool fraction)
   pad.SetTopMargin(.11);
   pad.SetBottomMargin(.155);
   pad.SetTicks(1, 1);
-  double lo = std::numeric_limits<double>::infinity(), hi = -lo, top = 0.;
+  double lo = std::numeric_limits<double>::infinity(), hi = -lo, top = 0., bottom = 0.;
   for (const auto &series : data)
     for (const auto &[z, count] : series)
     {
       lo = std::min(lo, z.first);
       hi = std::max(hi, z.second);
-      const auto p = outside(count, fraction);
-      if (p.valid()) top = std::max(top, std::isfinite(p.high) ? p.high : p.value);
+      const auto p = truth_fraction(count, fraction);
+      if (p.valid()) {
+        top=std::max(top,std::isfinite(p.high)?p.high:p.value);
+        if(std::isfinite(p.low))bottom=std::min(bottom,p.low);
+      }
     }
   if (lo >= hi) { lo = -10.; hi = 10.; }
-  auto *frame = pad.DrawFrame(lo, 0., hi, fraction ? std::max(.02, top * 1.34) : std::max(1., top * 1.34));
+  auto *frame = pad.DrawFrame(lo, 1.1*bottom, hi, std::max(.02,top*1.34));
   frame->SetStats(false);
   auto *x = frame->GetXaxis(), *y = frame->GetYaxis();
-  x->SetTitle("Truth primary vertex z (cm)");
-  y->SetTitle(fraction ? "(F #minus K) / T" : "Weighted pairs (Pair #minus M)");
+  x->SetTitle("Truth V^{0} production z [cm]");
+  y->SetTitle(fraction ? "F/A" : "Pair/A");
   for (auto *axis : {x, y})
   {
     axis->SetLabelFont(42);
@@ -224,7 +226,7 @@ void pvz_panel(TPad &pad, const std::array<ZSeries, 3> &data, bool fraction)
     axis->SetTitleSize(.05);
   }
   y->SetTitleOffset(1.5);
-  title(.17, .925, fraction ? "Selected V^{0} outside acceptance" : "Truth-matched pairs outside acceptance", .044, kBlack, 62);
+  title(.17, .925, fraction ? "Final V^{0} reconstruction" : "Tracking in the mother #eta window", .044, kBlack, 62);
 
   const std::array<const char *, 3> colors{{"#AA412D", "#197684", "#5943A1"}};
   auto *legend = new TLegend(.20, .80, .88, .87);
@@ -247,7 +249,7 @@ void pvz_panel(TPad &pad, const std::array<ZSeries, 3> &data, bool fraction)
     graph->SetLineWidth(2);
     for (const auto &[z, count] : data[s])
     {
-      const auto estimate = outside(count, fraction);
+      const auto estimate = truth_fraction(count, fraction);
       if (!estimate.valid()) continue;
       const int i = graph->GetN();
       const double dx = (z.second - z.first) / 2.;
@@ -276,9 +278,9 @@ void pvz_plot(const fs::path &out, const Cone &cone, const std::string &jet, con
   const auto name = std::string("pvz_") + cone.filename;
   TCanvas canvas(name.c_str(), "", 1680, 945);
   canvas.SetCanvasSize(1680, 945);
-  title(.04, .949, "sPHENIX Internal", .025, kGray + 3, 62);
-  title(.04, .89, "Outside-acceptance contributions  |  " + subtitle(cone, jet), .038, kBlack, 62);
-  title(.04, .047, "Run 29 MC   #upoint   Summed over V^{0} p_{T} bins   #upoint   68% weighted intervals shown for the fraction", .021, kGray + 2);
+  lfmcplot::mark(.039,.965,.026);
+  lfmcplot::label(.96,.928,"Vertex dependence   |   "+subtitle(cone,jet),.031,32);
+  title(.04, .047, "Run 29 MC   #bullet   A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut   #bullet   Pair/A with covariance, F/A conditional on A", .021, kGray + 2);
   for (int i = 0; i < 2; ++i)
   {
     canvas.cd();
@@ -292,9 +294,10 @@ void pvz_plot(const fs::path &out, const Cone &cone, const std::string &jet, con
 }
 }
 
-void efficiency_by_cone(const char *tables, const char *out, const char *sample = "nominal", const char *jet = "pt5_inf")
+void efficiency_by_cone(const char *tables, const char *out, const char *sample = "nominal", const char *jet = "pt5_inf", bool include_pvz = true)
 {
   using namespace lfjet_cone_plots;
+  lfmcplot::init();
   if (!tables || !*tables || !out || !*out || !sample || !*sample || !jet || !*jet)
     throw std::invalid_argument("Provide tables, output, sample, and jet interval");
   lfjet_grid::jet_label(jet);
@@ -303,7 +306,7 @@ void efficiency_by_cone(const char *tables, const char *out, const char *sample 
   const auto efficiency = read_efficiency(table, sample, jet);
   const auto vertex_table = table.parent_path() / "pvz_counts.csv";
   ZCones vertex;
-  if (fs::exists(vertex_table)) vertex = read_pvz(vertex_table, sample, jet);
+  if (include_pvz && fs::exists(vertex_table)) vertex = read_pvz(vertex_table, sample, jet);
   else std::cout << "No " << vertex_table << ". Writing only the cone efficiency figures.\n";
   fs::create_directories(output);
   for (const auto &cone : cones)

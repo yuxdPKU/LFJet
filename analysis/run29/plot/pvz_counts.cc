@@ -39,7 +39,7 @@ namespace
 namespace fs = std::filesystem;
 using lfmc::MatchedV0;
 constexpr int segment_events = 1000;
-constexpr double z_width = 10.0, daughter_pt_min = 0.0;
+constexpr double z_width = 2.0, daughter_pt_min = 0.0;
 constexpr std::array<double, 10> jet_edges{0, 5, 10, 15, 20, 25, 30, 40, 60, 100};
 const std::array<std::string, 3> species_names{"Kshort", "Lambda", "LambdaBar"};
 const std::array<std::string, 4> cones{"JC", "PC+", "PC-", "PC"};
@@ -341,8 +341,8 @@ struct CandidateReader
   TTreeReader reader;
   TTreeReaderValue<Int_t> run, segment, event, id, pdg, primary, parent, parent_pdg, xi, truth_region, reco_region;
   TTreeReaderValue<Bool_t> xi_root, pair, selected;
-  TTreeReaderValue<Double_t> px, py, pz;
-  TTreeReaderValue<Float_t> reco_pt, reco_eta;
+  TTreeReaderValue<Double_t> px, py, pz, production_z;
+  TTreeReaderValue<Float_t> reco_pt, reco_eta, reco_z;
   TTreeReaderArray<Float_t> daughter_px, daughter_py, daughter_pz;
 
   explicit CandidateReader(TTree &tree)
@@ -354,7 +354,9 @@ struct CandidateReader
         xi_root(branch<Bool_t>(reader, "xi_root")), pair(branch<Bool_t>(reader, "pair")),
         selected(branch<Bool_t>(reader, "selected")), px(branch<Double_t>(reader, "px")),
         py(branch<Double_t>(reader, "py")), pz(branch<Double_t>(reader, "pz")),
+        production_z(branch<Double_t>(reader,"truth_production_z")),
         reco_pt(branch<Float_t>(reader, "reco_pt")), reco_eta(branch<Float_t>(reader, "reco_eta")),
+        reco_z(branch<Float_t>(reader,"reco_pv_z")),
         daughter_px(reader, "daughter_px"),
         daughter_py(reader, "daughter_py"), daughter_pz(reader, "daughter_pz") {}
 
@@ -367,6 +369,7 @@ struct CandidateReader
     row.mother_id = *id; row.pdg = *pdg; row.primary_id = *primary; row.parent_id = *parent;
     row.parent_pdg = *parent_pdg; row.xi_origin = *xi; row.xi_root = *xi_root;
     row.pair = *pair; row.selected = *selected; row.truth_region = *truth_region; row.reco_region = *reco_region;
+    row.truth_production_z=*production_z; row.reco_pv_z=*reco_z;
     row.px = *px; row.py = *py; row.pz = *pz; row.reco_pt = *reco_pt; row.reco_eta = *reco_eta;
     for (int i = 0; i < 2; ++i)
     {
@@ -378,15 +381,13 @@ struct CandidateReader
 
 struct Counters
 {
-  long long truth = 0, selected = 0, selected_inside = 0, pair = 0, pair_inside = 0;
+  long long truth = 0, selected = 0, pair = 0;
 
-  void add(const MatchedV0 &row, bool accepted)
+  void add(const MatchedV0 &row)
   {
     ++truth;
     selected += row.selected;
     pair += row.pair;
-    selected_inside += row.selected && accepted;
-    pair_inside += row.pair && accepted;
   }
 };
 
@@ -414,7 +415,7 @@ std::optional<int> z_bin(double z)
   return static_cast<int>(bin);
 }
 
-void count_candidate(Counts &counts, const MatchedV0 &row, const EventInput &event, std::optional<int> z)
+void count_candidate(Counts &counts, const MatchedV0 &row, const EventInput &event)
 {
   const auto mother = lfmc::unpack(row);
   if (lfmc::origin(mother) != "Primary") return;
@@ -426,22 +427,28 @@ void count_candidate(Counts &counts, const MatchedV0 &row, const EventInput &eve
   if ((row.truth_region && !(std::abs(eta) < lambda_ks_jet::v0_eta_acceptance)) ||
       (row.selected && !(std::abs(row.reco_eta) < lambda_ks_jet::v0_eta_acceptance)))
     throw std::runtime_error("V0 failed the current eta selection. Rebuild compact matches with the |eta|<1.1 cut.");
-  const auto truth = lfmc::assigned(truth_ref, event.truth.jet.pt, row.truth_region, pt);
+  const bool fiducial=lfmc::truth_fiducial(eta,row.truth_production_z);
+  if ((row.truth_region && !fiducial) || (row.selected && !lfmc::in_vertex_window(row.reco_pv_z)))
+    throw std::runtime_error("Mismatched vertex cuts in compact tree");
+  const auto truth = fiducial ? lfmc::assigned(truth_ref, event.truth.jet.pt, row.truth_region, pt) : lfmc::Bin{};
   const auto reco = row.selected ? lfmc::assigned(reco_ref, event.reco.jet.pt, row.reco_region, row.reco_pt) : lfmc::Bin{};
-  const auto truth_region = truth_ref ? (truth.region == "out" ? "outcone" : truth.region) : state_name(event.truth.status);
+  const std::string truth_region = !lfmc::in_vertex_window(row.truth_production_z) ? "outside_z" :
+                           !fiducial ? "outside_eta" : truth_ref ? (truth.region == "out" ? "outcone" : truth.region) : state_name(event.truth.status);
   const auto reco_region = !row.selected ? "lost_candidate" :
                            !reco_ref ? state_name(event.reco.status) : reco.region == "out" ? "outcone" : reco.region;
   ++counts.joint[{species, truth_region, jet_bin(event.truth), truth.pt,
                  reco_region, jet_bin(event.reco), row.selected ? reco.pt : -1,
                  state_name(event.truth.status), state_name(event.reco.status), event.truth.eta_band(), event.reco.eta_band()}];
 
-  const bool accepted = lfmc::accepted(mother, daughter_pt_min);
+  // Keep migrations above, including outside-z mothers entering the reco window.
+  if (!fiducial) return;
+  const int z=std::min(int(std::floor(row.truth_production_z/z_width)),int(lfmc::vertex_max_cm/z_width)-1);
   const auto add = [&](const std::string &region, const std::string &jet, int bin) {
     if (jet == "pt5_10") return;
     const PTKey key{species, region, jet, bin};
-    counts.pt[key].add(row, accepted);
-    if (region != "Inclusive") counts.eta[{key, event.truth.eta_band()}].add(row, accepted);
-    if (z) counts.pv[{species, region, jet, *z, bin}].add(row, accepted);
+    counts.pt[key].add(row);
+    if (region != "Inclusive") counts.eta[{key, event.truth.eta_band()}].add(row);
+    counts.pv[{species, region, jet, z, bin}].add(row);
   };
   truth.visit(add);
   if (lfmc::inclusive(pt, eta)) add("Inclusive", "all", truth.pt);
@@ -461,7 +468,7 @@ void scan_block(const Block &block, const std::vector<int> &ids, Vertices &verti
   auto file = open_file(block.path);
   const auto *schema = file->Get<TParameter<int>>("lfmc_match_version");
   const auto *threshold = file->Get<TParameter<double>>("lfmc_match_min_weight");
-  require(schema && schema->GetVal() == 2 && threshold && std::isfinite(threshold->GetVal()) &&
+  require(schema && schema->GetVal() == lfmc::vertex_schema && title(*file, "lfmc_match_selection")==lfmc::match_selection && threshold && std::isfinite(threshold->GetVal()) &&
               threshold->GetVal() >= 0 && title(*file, "lfmc_match_sample") == sample &&
               title(*file, "lfmc_match_digest") == digest, "Compact provenance differs from merged truth data");
   if (!min_weight) min_weight = threshold->GetVal();
@@ -514,7 +521,7 @@ void scan_block(const Block &block, const std::vector<int> &ids, Vertices &verti
         if (std::find(mother_ids.begin(), mother_ids.end(), mother.mother_id) != mother_ids.end())
           throw std::runtime_error("Duplicate V0 mother in matched_v0");
         mother_ids.push_back(mother.mother_id);
-        if (kept) count_candidate(counts, mother, input, z);
+        if (kept) count_candidate(counts, mother, input);
       }
     }
     require(pv.empty(), "Unmatched truth PV entries in segment");
@@ -527,16 +534,15 @@ void scan_block(const Block &block, const std::vector<int> &ids, Vertices &verti
 
 struct PVWeights
 {
-  double truth = 0, selected = 0, selected_inside = 0, pair = 0, pair_inside = 0;
-  double variance = 0, selected_variance = 0;
+  double truth = 0, selected = 0, pair = 0;
+  double variance = 0, selected_variance = 0, pair_variance = 0;
 
   void add(const Counters &c, double weight)
   {
     truth += c.truth * weight;
     selected += c.selected * weight;
-    selected_inside += c.selected_inside * weight;
     pair += c.pair * weight;
-    pair_inside += c.pair_inside * weight;
+    pair_variance += c.pair * weight * weight;
     variance += c.truth * weight * weight;
     selected_variance += c.selected * weight * weight;
   }
@@ -558,19 +564,17 @@ std::ofstream output_file(const fs::path &path, const char *header)
 
 void write_efficiency_fields(std::ostream &out, const PVWeights &counts)
 {
-  const double no_denominator = std::numeric_limits<double>::quiet_NaN();
-  const double outside = counts.selected - counts.selected_inside;
-  out << counts.truth << ',' << counts.selected << ',' << counts.selected_inside << ',' << counts.pair
-      << ',' << counts.pair_inside << ',' << counts.variance << ',' << counts.selected_variance << ','
-      << (counts.selected > 0 ? outside / counts.selected : no_denominator) << ','
-      << (counts.truth > 0 ? outside / counts.truth : no_denominator) << '\n';
+  // This table contains only fiducial mothers. Label their count A;
+  // never use it as an all-eta T. K=F and M=Pair are schema aliases.
+  out << counts.truth << ',' << counts.selected << ',' << counts.selected << ',' << counts.pair
+      << ',' << counts.pair << ',' << counts.variance << ',' << counts.selected_variance << ',' << counts.pair_variance << '\n';
 }
 
 void write_counts(const fs::path &dir, const std::map<PVKey, PVWeights> &pv,
                   const std::map<PTKey, PVWeights> &pt, const std::map<EtaKey, PVWeights> &eta,
                   const std::map<JointKey, JointWeights> &joint)
 {
-  constexpr auto measures = "T,F,K,Pair,M,sumw2_T,sumw2_F,F_minus_K_over_F,F_minus_K_over_T";
+  constexpr auto measures = "A,F,K,Pair,M,sumw2_A,sumw2_F,sumw2_Pair";
   auto output = output_file(dir / "pvz_counts.csv",
                             (std::string("sample,fold,species,region,jet,z_low,z_high,bin,") + measures).c_str());
   std::set<int> z_values;
@@ -671,7 +675,7 @@ try
   }
   const fs::path root = argv[1], output = argv[3];
   const std::string snapshot = argv[2];
-  const std::string match_tag = argc == 6 ? argv[5] : snapshot;
+  const std::string match_tag = argc == 6 ? argv[5] : snapshot+"_eta07_z10";
   for (const auto &tag : {snapshot, match_tag})
     require(!tag.empty() && tag.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") ==
                 std::string::npos, "Invalid snapshot or compact match tag");

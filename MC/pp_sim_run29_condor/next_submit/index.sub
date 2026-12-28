@@ -1,0 +1,29 @@
+universe = vanilla
+notification = Never
+ctrl = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor
+initialdir = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit
+executable = $(ctrl)/merge/index_part.sh
+arguments = $(sample) $(channel)
+should_transfer_files = NO
+getenv = False
+environment = "USER=xyu3 LOGNAME=xyu3 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1"
+request_cpus = 1
+request_memory = 1024MB
+retry_request_memory_increase = RequestMemory + 1536
+retry_request_memory_max = 12000MB
+request_disk = 4000MB
+priority = 22
+job_lease_duration = 3600
+kill_sig = SIGTERM
+memory_eviction = ifThenElse(isUndefined(ON_EVICT_CHECK_RequestMemory_REQUIREMENTS), ((VacateReasonCode =?= 21 && VacateReasonSubCode =?= 102) || (VacateReasonCode =?= 34)), ON_EVICT_CHECK_RequestMemory_REQUIREMENTS)
+periodic_hold = ((JobStatus == 2) && (JobCurrentStartDate > 0) && (time() - JobCurrentStartDate > 40000)) || (NumJobStarts >= 1 && JobStatus == 1 && !($(memory_eviction)))
+on_exit_hold = (ExitBySignal == True) || (ExitCode != 0)
+output = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit/logs/index-$(sample)-$(channel)-$(Cluster).$(Process).out
+error = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit/logs/index-$(sample)-$(channel)-$(Cluster).$(Process).err
+log = /tmp/xyu3-run29-index-$(Cluster).$(Process).log
++LFJetCampaign = "LFJet-index-run29-svtx"
++LFJetSample = "$(sample)"
++LFJetChannel = "$(channel)"
++LFJetTag = "full_40000"
++LFJetCode = "59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d"
+queue sample,channel from items.tsv

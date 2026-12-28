@@ -1,3 +1,4 @@
+#include "../../style/MC29Style.h"
 // Build: c++ -O2 -I ANALYSIS_INCLUDE compare_migration.cc $(root-config --cflags --libs)
 // Run: compare_migration TABLES_DIR OUT_DIR
 #include "lfjet_csv.h"
@@ -101,7 +102,7 @@ struct Matrix
       x=y=cones;
       if (!conditional)
       {
-        x.insert(x.end(),{"Below","Veto","No jet"});
+        x.insert(x.end(),{"Below","Veto","No jet","Out z","Out #eta"});
         y.insert(y.end(),{"Below","Veto","No jet","Lost V^{0}"});
       }
     }
@@ -170,6 +171,8 @@ int cone(const Side &s)
 
 int cone_extended(const Side &s,int cut)
 {
+  if (s.region=="outside_z") return 7;
+  if (s.region=="outside_eta") return 8;
   if (s.passes(cut)) return cone(s);
   if (s.state=="underthreshold"||s.state=="selected") return 4;
   if (s.state=="dropped_eta"||s.state=="dropped_overlap") return 5;
@@ -294,8 +297,8 @@ void draw(const Matrix &m,bool weighted,const fs::path &out,std::vector<Row> &ce
 {
   const std::string mode=weighted?"weighted":"raw";
   const auto file=out/mode/(m.stem()+".png");
-  TCanvas canvas(m.stem().c_str(),"",690,480);
-  canvas.SetMargin(.18,.103,.208,.045);
+  TCanvas canvas(m.stem().c_str(),"",1170,1060);
+  canvas.SetMargin(.205,.18,.204,.245);
   const int nx=m.x.size(),ny=m.y.size();
   TH2D hist(("h_"+m.stem()).c_str(),"",nx,0,nx,ny,0,ny);
   hist.SetDirectory(nullptr);hist.SetStats(false);hist.SetMinimum(0);hist.SetMaximum(100.);
@@ -342,17 +345,27 @@ void draw(const Matrix &m,bool weighted,const fs::path &out,std::vector<Row> &ce
   hist.Draw("COLZ");
   canvas.Update();
   TLatex cell;
-  cell.SetTextAlign(22);cell.SetTextFont(42);cell.SetTextSize(nx>7?.025:.033);
+  cell.SetTextAlign(22);cell.SetTextFont(42);cell.SetTextSize(nx>7?.020:.031);
   for (int i=0;i<nx;++i)
     for (int j=0;j<ny;++j)
       if (fractions[i][j]>0)
       {
-        cell.SetTextColor(fractions[i][j]<.53?kWhite:kBlack);
+        cell.SetTextColor(fractions[i][j]<.35?kWhite:kBlack);
         cell.DrawLatex(i+.5,j+.5,cell_label(fractions[i][j]).c_str());
       }
-  title(.33,.067,m.kind==V0?"Truth V^{0} p_{T} (GeV/c)":m.kind==Jet?"Truth jet p_{T} (GeV/c)":"Truth cone",.035);
-  title(.033,.35,m.kind==V0?"Reco V^{0} p_{T} (GeV/c)":m.kind==Jet?"Reco jet p_{T} (GeV/c)":"Reco cone",.034,true);
-  title(.909,.956,"%",.031);
+  title(.33,.026,m.kind==V0?"Truth V^{0} p_{T} [GeV]":m.kind==Jet?"Truth jet p_{T} [GeV]":"Truth cone",.035);
+  title(.033,.35,m.kind==V0?"Reco V^{0} p_{T} [GeV]":m.kind==Jet?"Reco jet p_{T} [GeV]":"Reco cone",.034,true);
+  lfmcplot::mark(.042,.951,.034);
+  lfmcplot::label(.956,.951,weighted?"Run 29, weighted":"Run 29, unweighted",.031,32);
+  lfmcplot::label(.956,.901,"R = 0.4, p_{T}^{jet} > "+std::to_string(m.threshold)+" GeV",.029,32);
+  const std::string particle = m.kind!=V0 ? "" : m.species_name=="Kshort"?"K^{0}_{S}   ":
+    m.species_name=="LambdaBar"?"#bar{#Lambda}   ":m.species_name=="Lambda"?"#Lambda   ":"#Lambda + #bar{#Lambda}   ";
+  lfmcplot::label(.063,.827,particle+(m.conditional?"Conditional migration":"Response matrix")+
+    (m.kind==Jet && m.conditional?", axis-matched jets":", primary V^{0}"),.029);
+  lfmcplot::label(.063,.785,"Percentage per truth column",.026);
+  hist.GetZaxis()->SetTitle("Fraction [%]");
+  hist.GetZaxis()->SetTitleOffset(1.30);hist.GetZaxis()->SetTitleSize(.033);
+  lfmcplot::finish(canvas);
   canvas.SaveAs(file.c_str());
   require(fs::is_regular_file(file)&&fs::file_size(file)>0,"Missing output "+file.string());
 }
@@ -367,8 +380,8 @@ try
   Matrices matrices;
   v0_cone_inputs(tables/"joint_response.csv",matrices);
   jet_inputs(tables/"edge_jet_response.csv",matrices);
-  gROOT->SetBatch(true);
-  gStyle->SetOptStat(0);gStyle->SetPalette(kViridis);
+  lfmcplot::init();
+  gStyle->SetOptStat(0);gStyle->SetPalette(kBird);
   fs::create_directories(out/"raw");
   fs::create_directories(out/"weighted");
   std::vector<Row> cells,summary;

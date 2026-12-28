@@ -1,5 +1,6 @@
 Universe           = vanilla
 Notification       = Never
+should_transfer_files = NO
 OnExitHold         = (ExitBySignal == True) || (ExitCode != 0)
 PeriodicHold       = (NumJobStarts >= 1 && JobStatus == 1 && !((VacateReasonCode =?= 21 && VacateReasonSubCode =?= 102) || (VacateReasonCode =?= 34)))
 Initialdir         = /sphenix/u/xyu3/workarea/LFJet/

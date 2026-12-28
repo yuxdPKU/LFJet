@@ -9,7 +9,7 @@ source /opt/sphenix/core/bin/sphenix_setup.sh -n new.5 >/dev/null
 set -u
 export TMPDIR=/tmp
 o=$a/out/MC/run28_controls/MB_newtest_20261216
-snap=$a/out/MC/final_20261215/eta11
+snap=${LFJET_RUN28_SNAPSHOT:?Set an explicit Run 28 eta11 directory for this historical check}
 mb=/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28/MB
 cd "$o"
 mkdir .baseline

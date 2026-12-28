@@ -1,3 +1,4 @@
+#include "../style/DataPanels.h"
 #include "../include/jet_mass_spectra.h"
 #include "../include/ppg16_ratio.h"
 
@@ -52,7 +53,7 @@ bool same_bin(const PtBin &a, const PtBin &b)
   return std::abs(a.low - b.low) < 1e-8 && std::abs(a.high - b.high) < 1e-8;
 }
 
-bool read_yields(TFile &file, const TString &tree_name, std::vector<BinYield> &yields, bool require_quality = true)
+bool read_yields(TFile &file, const TString &tree_name, std::vector<BinYield> &yields)
 {
   auto *tree = file.Get<TTree>(tree_name.Data());
   if (!tree)
@@ -75,7 +76,7 @@ bool read_yields(TFile &file, const TString &tree_name, std::vector<BinYield> &y
       return false;
     }
     const Yield signal{*value, *error};
-    const bool accepted = !require_quality || (*ok && (!state || **state == "ok"));
+    const bool accepted = *ok && (!state || **state == "ok");
     yields.push_back({bin, accepted && signal.valid() && signal.value >= 0 ? signal : Yield{}});
   }
   if (yields.empty() || yields.size() != static_cast<std::size_t>(tree->GetEntries()))
@@ -119,42 +120,68 @@ void add_point(TGraphErrors &graph, const PtBin &bin, Yield yield)
   graph.SetPointError(i, (bin.high - bin.low) / 2, yield.error);
 }
 
-void draw_yields(const char *name, const char *y_title, const TString &output_dir,
-                 double xmin, double xmax, TGraphErrors &first, const char *first_label,
-                 TGraphErrors *second = nullptr, const char *second_label = nullptr)
+// Used both for individual yields and for the cone / reference overlay.
+void yield_panel(const TString &file,const TString &y_title,
+                 double xmin,double xmax, const std::vector<std::pair<TGraph*,TString>> &series,
+                 bool oo,int radius,const TString &pt,const TString &region,const char *category)
 {
-  double ymin = 0.0, ymax = 0.0;
-  TGraphErrors *graphs[] = {&first, second};
-  for (auto *graph : graphs)
-  {
-    if (!graph) continue;
-    for (int i = 0; i < graph->GetN(); ++i)
-    {
-      const double value = graph->GetPointY(i), error = graph->GetErrorY(i);
-      ymin = std::min(ymin, value - error);
-      ymax = std::max(ymax, value + error);
+  double lo=0.,hi=0.;
+  bool valid=false;
+  for (auto [graph,label] : series)
+    for(int i=0;i<graph->GetN();++i) {
+      valid=true;
+      xmin=std::min(xmin,graph->GetPointX(i)-graph->GetErrorXlow(i));
+      xmax=std::max(xmax,graph->GetPointX(i)+graph->GetErrorXhigh(i));
+      lo=std::min(lo,graph->GetPointY(i)-graph->GetErrorYlow(i));
+      hi=std::max(hi,graph->GetPointY(i)+graph->GetErrorYhigh(i));
     }
+  const bool compare=region=="comparison";
+  const auto span=hi>lo?hi-lo:1.;
+  TCanvas canvas("yield_panel","",1080,866);
+  canvas.SetMargin(.163,.05,.163,.05);
+  auto *axis=canvas.DrawFrame(xmin-.09,lo<0?lo-.07*span:0.,xmax+.12,
+                              valid?hi+.61*span:1.);
+  lfplot::axes(*axis,"V^{0} p_{T} [GeV]",y_title);
+  if(lo<0){
+    TLine z(xmin-.09,0,xmax+.12,0);
+    z.SetLineColor(kGray+1);z.SetLineStyle(2);z.DrawClone();
   }
-  TCanvas canvas(Form("c_%s", name), name, 900, 700);
-  canvas.SetLeftMargin(0.15);
-  auto *axis = canvas.DrawFrame(xmin, 1.25 * ymin, xmax, ymax > 0 ? 1.25 * ymax : 1.0);
-  axis->SetStats(false);
-  axis->SetTitle(Form(";p_{T} (GeV/c);%s", y_title));
-  first.Draw("P same");
-  if (second) second->Draw("P same");
-  TLegend legend(0.53, 0.76, 0.86, 0.89);
-  legend.SetBorderSize(0);
-  legend.SetFillStyle(0);
-  if (first_label) legend.AddEntry(&first, first_label, "p");
-  if (second_label) legend.AddEntry(second, second_label, "p");
-  if (first_label || second_label) legend.Draw();
-  if (first.GetN() == 0 && (!second || second->GetN() == 0))
-  {
-    TLatex label;
-    label.SetNDC();
-    label.DrawLatex(0.27, 0.50, "No valid fit bins");
+  const char *ptText=pt=="pt5_10"?"5 < p_{T}^{jet} #leq 10 GeV":pt=="pt10_inf"?"p_{T}^{jet} > 10 GeV":"p_{T}^{jet} > 5 GeV";
+  const char *reg=compare?"Jet and control samples":region=="in_jet"?"Jet cone":region=="out_of_jet"?"Perpendicular cones":"Jet cone #minus UE";
+  lfplot::stamp(oo);
+  lfplot::note(.924,.894,TString::Format("R = %.1f, |#eta_{jet}| #leq 0.7, %s",radius/10.,ptText),.034,32);
+  lfplot::note(.924,.831,TString(reg)+", "+lfplot::categoryTitle(category),.033,32);
+  TLegend legend(.18,.739,.931,.808);
+  legend.SetNColumns(series.size());legend.SetMargin(.22);legend.SetFillStyle(0);legend.SetBorderSize(0);
+  legend.SetTextSize(series.size()>3?.028:.034);
+  const int colors[]={kBlack,kBlue+1,kRed+1,kGreen+2},markers[]={20,25,22,27};
+  bool hasKey=false;
+  for(size_t i=0;i<series.size();++i){
+    auto [g,label]=series[i];
+    g->SetMarkerStyle(markers[i]);g->SetMarkerSize(1.35);
+    g->SetLineWidth(2);g->SetMarkerColor(colors[i]);g->SetLineColor(colors[i]);
+    if(label.Length()){legend.AddEntry(g,label,"pe");hasKey=true;}
   }
-  canvas.SaveAs(Form("%s/%s.png", output_dir.Data(), name));
+  for(auto it=series.rbegin();it!=series.rend();++it)
+    if(it->first->GetN())it->first->Draw("P SAME");
+  if(hasKey)legend.Draw();
+  lfplot::note(.195,hasKey?.708:.755,
+    compare?"LFJet raw, fit errors only. PPG-16 digitized, outer errors shown.":"BC0, |#eta_{V^{0}}| < 1.1, fit statistical errors only",.029);
+  if(!valid)lfplot::note(.56,.47,"No valid fit bins",.042,22);
+  lfplot::finish();lfplot::save(canvas,file);
+}
+
+void yield_panels(const TString &out,double xmin,double xmax,const std::array<TGraphErrors*,6>& g,
+                  bool oo,int radius,const TString &pt,const TString &region,const char *category)
+{
+  const char *title=region=="in_jet_UEsub"?"UE-subtracted yield / bin":"Fitted yield / bin";
+  const auto plot=[&](const char *name, const char *y, std::vector<std::pair<TGraph*,TString>> set) {
+    yield_panel(out+"/"+name+".png",y,xmin,xmax,set,oo,radius,pt,region,category);
+  };
+  plot("kshort_lambda_yields",title,{{g[0],"K^{0}_{S}"},{g[3],"#Lambda + #bar{#Lambda}"}});
+  plot("lambda_lambdabar_yields",title,{{g[1],"#Lambda"},{g[2],"#bar{#Lambda}"}});
+  plot("lambda_over_2kshort","(#Lambda + #bar{#Lambda}) / (2K^{0}_{S})",{{g[4],""}});
+  plot("lambda_over_lambdabar","#Lambda / #bar{#Lambda}",{{g[5],""}});
 }
 
 bool valid_jet_pt_group(const TString &group)
@@ -166,14 +193,14 @@ TString ratio_folder(const TString &dataset, int radius, const TString &region, 
                      const TString &pt_group)
 {
   TString path = lambda_ks_jet::analysis_directory(dataset, "ratio") +
-      TString::Format("/R%02d/", radius) + region + "/" + category;
+      TString::Format("/R%02d/", radius) + region;
   if (pt_group != "pt5_inf") path += "/" + pt_group;
   return path;
 }
 
 void read_inclusive_ratio(const TString &dataset, const char *category, TGraphErrors &graph)
 {
-  const auto folder = lambda_ks_jet::analysis_directory(dataset, "fit") + "/inclusive/match_from_qa";
+  const auto folder = lambda_ks_jet::analysis_directory(dataset, "fit") + "/inclusive/from_qa";
   const TString ks_path = folder + "/ks_fits.root", lambda_path = folder + "/lambda_fits.root";
   if (gSystem->AccessPathName(ks_path, kReadPermission) || gSystem->AccessPathName(lambda_path, kReadPermission)) return;
   TFile ks(ks_path, "READ"), lambda(lambda_path, "READ");
@@ -191,17 +218,36 @@ void read_inclusive_ratio(const TString &dataset, const char *category, TGraphEr
       return;
     }
   }
-  std::vector<BinYield> kshort, particles, antiparticles;
-  // The non-jet overlay includes finite fitted yields even when the shape quality flag failed.
-  if (!read_yields(ks, prefix + "fit_summary", kshort, false) ||
-      !read_yields(lambda, prefix + "Lambda/fit_summary", particles, false) ||
-      !read_yields(lambda, prefix + "LambdaBar/fit_summary", antiparticles, false)) return;
+  std::vector<BinYield> kshort, inclusive_combined;
+  if (!read_yields(ks, prefix + "fit_summary", kshort) ||
+      !read_yields(lambda, prefix + "Combined/fit_summary", inclusive_combined)) return;
   for (const auto &point : kshort)
   {
-    const auto sum = sum_yields(find_yield(particles, point.bin), find_yield(antiparticles, point.bin));
+    const auto sum = find_yield(inclusive_combined, point.bin);
     add_point(graph, point.bin, yield_ratio(sum, {2 * point.yield.value, 2 * point.yield.error}));
   }
   Info("plot_fit_yield_comparison", "%s: %d inclusive V0 ratio points", category, graph.GetN());
+}
+
+void comparison_panel(const TString &folder,TGraphErrors *in,TGraphErrors *pc,TGraphErrors &inclusive,
+                      int radius,const char *category,const TString &pt_group,bool oo)
+{
+  using namespace lambda_ks_jet;
+  TGraphAsymmErrors reference;
+  for (const auto &point : ppg16::points)
+  {
+    const int i = reference.GetN();
+    reference.SetPoint(i, point.pt, point.ratio);
+    reference.SetPointError(i, point.pt - point.pt_low, point.pt_high - point.pt, point.error_low, point.error_high);
+  }
+
+
+  std::vector<std::pair<TGraph*,TString>> series{{in,"Jet cone"},{pc,"Perp. cones"}};
+  if(inclusive.GetN())series.push_back({&inclusive,"Inclusive"});
+  series.push_back({&reference,"PPG-16 (corr.)"});
+  gSystem->mkdir(folder,true);
+  yield_panel(folder+"/lambda_over_2kshort_in_jet_pc_ppg16.png","(#Lambda + #bar{#Lambda}) / (2K^{0}_{S})",
+              v0_pt_edges.front(),v0_pt_edges.back(),series,oo,radius,pt_group,"comparison",category);
 }
 
 void draw_ppg16_comparison(const TString &dataset, int radius, const char *category, const TString &pt_group)
@@ -232,69 +278,8 @@ void draw_ppg16_comparison(const TString &dataset, int radius, const char *categ
 
   TGraphErrors inclusive;
   read_inclusive_ratio(dataset, category, inclusive);
-  TGraphAsymmErrors reference;
-  for (const auto &point : ppg16::points)
-  {
-    const int i = reference.GetN();
-    reference.SetPoint(i, point.pt, point.ratio);
-    reference.SetPointError(i, point.pt - point.pt_low, point.pt_high - point.pt, point.error_low, point.error_high);
-  }
-
-  double xmin = v0_pt_edges.front(), xmax = v0_pt_edges.back();
-  double ymin = 0, ymax = 0;
-  TGraph *graphs[] = {in, pc, &reference, &inclusive};
-  const int colors[] = {kRed + 1, kGreen + 3, kBlue + 1, kBlack};
-  const int markers[] = {20, 25, 34, 33};
-  for (std::size_t g = 0; g < std::size(graphs); ++g)
-  {
-    auto *graph = graphs[g];
-    graph->SetMarkerStyle(markers[g]);
-    graph->SetMarkerColor(colors[g]);
-    graph->SetLineColor(colors[g]);
-    graph->SetLineWidth(2);
-    for (int i = 0; i < graph->GetN(); ++i)
-    {
-      xmin = std::min(xmin, graph->GetPointX(i) - graph->GetErrorXlow(i));
-      xmax = std::max(xmax, graph->GetPointX(i) + graph->GetErrorXhigh(i));
-      ymin = std::min(ymin, graph->GetPointY(i) - graph->GetErrorYlow(i));
-      ymax = std::max(ymax, graph->GetPointY(i) + graph->GetErrorYhigh(i));
-    }
-  }
-
-  TCanvas canvas("c_ppg16_jet_ratio", "V0 yield ratio comparison", 1000, 750);
-  canvas.SetLeftMargin(0.15);
-  canvas.SetBottomMargin(0.13);
-  const double span = ymax - ymin;
-  const bool has_inclusive = inclusive.GetN() > 0;
-  auto *axis = canvas.DrawFrame(xmin - 0.05, ymin, xmax + 0.12, ymax + (has_inclusive ? 0.37 : 0.28) * span);
-  axis->SetStats(false);
-  axis->SetTitle(";V^{0} p_{T} (GeV/c);(#Lambda + #bar{#Lambda}) / (2 K_{S}^{0})");
-  const std::array<TGraph *, 4> draw_order = {pc, &reference, &inclusive, in};
-  for (auto *graph : draw_order)
-    if (graph->GetN()) graph->Draw("P same");
-
-  const char *pt_label = pt_group == "pt5_10" ? "5 < p_{T}^{jet} #leq 10 GeV/c" :
-                         pt_group == "pt10_inf" ? "p_{T}^{jet} > 10 GeV/c" : "p_{T}^{jet} > 5 GeV/c";
-  TLatex label;
-  label.SetNDC();
-  label.SetTextSize(0.032);
-  label.DrawLatex(0.15, 0.93, Form("#font[72]{sPHENIX} Internal, %s", is_run3oo(dataset) ? "run3oo" : "run3pp"));
-  label.DrawLatex(0.17, 0.85, Form("Anti-k_{T} R = %.1f", radius / 10.0));
-  label.DrawLatex(0.17, 0.80, Form("%s, |#eta_{jet}| #leq 0.7", pt_label));
-  TLegend legend(0.46, has_inclusive ? 0.64 : 0.69, 0.89, 0.88);
-  legend.SetBorderSize(0);
-  legend.SetFillStyle(0);
-  legend.SetTextSize(0.030);
-  legend.SetMargin(0.16);
-  legend.AddEntry(in, "In jets, no corr.", "lep");
-  legend.AddEntry(pc, "Perpendicular cone, no corr.", "lep");
-  if (has_inclusive) legend.AddEntry(&inclusive, "Inclusive (BC=0), no corr.", "lep");
-  legend.AddEntry(&reference, Form("PPG-16, w/ corr. (%s)", ppg16::result_date), "lep");
-  legend.Draw();
-
-  const auto folder = ratio_folder(dataset, radius, "comparison", category, pt_group);
-  gSystem->mkdir(folder, true);
-  canvas.SaveAs(folder + "/lambda_over_2kshort_in_jet_pc_ppg16.png");
+  comparison_panel(ratio_folder(dataset,radius,"comparison",category,pt_group),in,pc,
+                   inclusive,radius,category,pt_group,is_run3oo(dataset));
 }
 }
 
@@ -302,6 +287,7 @@ void plot_fit_yield_comparison(const char *input = lambda_ks_jet::default_datase
                                const char *category = "all", const char *jet_pt_group = "pt5_inf")
 {
   using namespace lambda_ks_jet;
+  lfplot::init();
   const TString selection(category), pt_group(jet_pt_group);
   const auto radius = jet_radius_code("plot_fit_yield_comparison", jet_radius);
   if (!radius) return;
@@ -311,9 +297,12 @@ void plot_fit_yield_comparison(const char *input = lambda_ks_jet::default_datase
     return;
   }
   const auto dataset = input_directory(input);
-  for (auto silicon : silicon_categories)
-    if (selection == "all" || selection == silicon_name(silicon))
-      draw_ppg16_comparison(dataset, radius, silicon_name(silicon), pt_group);
+  if (selection != "all" && selection != "match")
+  {
+    Error("plot_fit_yield_comparison", "Only silicon-matched candidates are supported");
+    return;
+  }
+  draw_ppg16_comparison(dataset, radius, "match", pt_group);
 }
 
 void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
@@ -322,6 +311,7 @@ void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
                      const char *jet_pt_group = "pt5_inf")
 {
   using namespace lambda_ks_jet;
+  lfplot::init();
   const TString dataset = input_directory(input);
   const TString region(jet_region);
   if (region.IsNull() || region == "all")
@@ -408,20 +398,21 @@ void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
     }
     Warning("plot_fit_yields", "Kshort and Lambda fits use different run lists; check the exposure before interpreting the ratio");
   }
-  if (TString(category) == "all")
+  if (TString(category) != "all" && TString(category) != "match")
   {
-    for (const auto group : silicon_categories)
-      plot_fit_yields(input, jet_region, jet_radius, ks_result, lambda_result, silicon_name(group), jet_pt_group);
+    Error("plot_fit_yields", "Only silicon-matched candidates are supported");
     return;
   }
-  using SpeciesYields = std::array<std::vector<BinYield>, 3>;
+  category = "match";  // Internal keys stay compatible with the fit and correction readers.
+  using SpeciesYields = std::array<std::vector<BinYield>, 4>;
   const auto read_region = [&](const TString &fit_region, SpeciesYields &yields)
   {
     TString prefix = fit_region + "/" + category + "/";
     if (pt_group != "pt5_inf") prefix += pt_group + "/";
     return read_yields(ks_file, prefix + "fit_summary", yields[0]) &&
            read_yields(lambda_file, prefix + "Lambda/fit_summary", yields[1]) &&
-           read_yields(lambda_file, prefix + "LambdaBar/fit_summary", yields[2]);
+           read_yields(lambda_file, prefix + "LambdaBar/fit_summary", yields[2]) &&
+           read_yields(lambda_file, prefix + "Combined/fit_summary", yields[3]);
   };
   SpeciesYields selected, pc;
   if (!read_region(subtract_ue ? TString("in_jet") : region, selected) ||
@@ -475,12 +466,15 @@ void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
     graphs[i]->SetLineWidth(2);
   }
 
+  TGraphErrors separate_check;
+  separate_check.SetName("SeparateFitOver2Kshort");
   for (const auto &bin : bins)
   {
     const auto k = species_yield(0, bin);
     const auto l = species_yield(1, bin);
     const auto bar = species_yield(2, bin);
-    const Yield sum = sum_yields(l, bar);
+    const Yield sum = species_yield(3, bin);  // Combined spectrum is nominal.
+    add_point(separate_check, bin, yield_ratio(sum_yields(l, bar), {2 * k.value, 2 * k.error}));
     const auto lk = yield_ratio(sum, {2 * k.value, 2 * k.error});
     const auto lb = yield_ratio(l, bar);
     add_point(ks, bin, k);
@@ -495,6 +489,8 @@ void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
   }
   if (lambda_over_ks.GetN() == 0 || lambda_over_bar.GetN() == 0)
     Warning("plot_fit_yields", "A ratio has no common pT bins with valid fits and positive denominator");
+  separate_check.Write();
+  TNamed("Lambda_ratio_method", "Combined nominal, separate cross-check").Write();
   TNamed("Kshort_input", ks_file.GetName()).Write();
   TNamed("Lambda_input", lambda_file.GetName()).Write();
   TNamed("jet_pt_group", jet_pt_group).Write();
@@ -509,14 +505,7 @@ void plot_fit_yields(const char *input = lambda_ks_jet::default_dataset,
   TNamed("definitions", definition).Write();
   for (auto *graph : graphs) graph->Write();
 
-  const char *yield_title = subtract_ue ? "UE-subtracted signal yield" : "Fitted signal yield";
-  draw_yields("kshort_lambda_yields", yield_title, output_dir, xmin, xmax,
-              ks, "K_{S}^{0}", &combined, "#Lambda + #bar{#Lambda}");
-  draw_yields("lambda_lambdabar_yields", yield_title, output_dir, xmin, xmax,
-              lambda, "#Lambda", &lambda_bar, "#bar{#Lambda}");
-  draw_yields("lambda_over_2kshort", "(#Lambda+#bar{#Lambda})/(2 K_{S}^{0})", output_dir,
-              xmin, xmax, lambda_over_ks, nullptr);
-  draw_yields("lambda_over_lambdabar", "#Lambda/#bar{#Lambda}", output_dir,
-              xmin, xmax, lambda_over_bar, nullptr);
+  yield_panels(output_dir,xmin,xmax,{&ks,&lambda,&lambda_bar,&combined,&lambda_over_ks,&lambda_over_bar},
+               is_run3oo(dataset),radius_code,pt_group,region,category);
   Info("plot_fit_yields", "Saved yield comparisons in %s", output_dir.Data());
 }

@@ -1,3 +1,4 @@
+#include "../style/LFJetStyle.h"
 #include "../include/jet_event_matching.h"
 #include "../include/v0_candidate_categories.h"
 
@@ -34,33 +35,182 @@
 namespace
 {
 constexpr const char *matching_jet_pt_titles[] = {
-    "5 < p_{T}^{calib} #leq 10 GeV/c", "p_{T}^{calib} > 10 GeV/c", "p_{T}^{calib} > 5 GeV/c"};
+    "5 < p_{T}^{jet} #leq 10 GeV", "p_{T}^{jet} > 10 GeV", "p_{T}^{jet} > 5 GeV"};
 constexpr const char *matching_pair_modes[] = {"all_pairs", "nearest"};
 constexpr const char *matching_jet_pt_groups[] = {"pt5_10", "pt10_inf", "pt5_inf"};
 
-void draw_matching_overview_pad(TCanvas &overview, int pad, TH1 &histogram,
-                                const TString &radius_text, const char *pt_range)
+// Histogram filling is independent of the drawing code below. The event loop
+// and the cached-histogram path use the same axis, label and density routines.
+struct MatchingLabels
 {
-  const bool is_map = histogram.GetDimension() == 2;
-  overview.cd(pad);
-  gPad->SetLeftMargin(0.14);
-  gPad->SetBottomMargin(0.14);
-  gPad->SetRightMargin(is_map ? 0.17 : 0.06);
-  gPad->SetLogz(is_map && histogram.GetMaximum() > 0);
-  histogram.Draw(is_map ? "COLZ" : "hist");
+  bool ks;
+  const char *category;
+  const char *mode;
+  double radius;
+  bool bc0;
+  bool oo;
 
-  TLatex radius;
-  radius.SetNDC();
-  radius.SetTextSize(0.04);
-  radius.DrawLatex(0.16, 0.94, radius_text.Data());
+  TString selection() const
+  {
+    const TString silicon = TString(category) == "match" ? "Silicon matched" :
+                           TString(category) == "unmatch" ? "Silicon unmatched" :
+                           TString(category) == "mix" ? "Mixed silicon" : "All silicon categories";
+    return silicon + (bc0 ? ", BC0" : ", all crossings");
+  }
+  TString pair() const
+  {
+    return TString(ks ? "K^{0}_{S}" : "#Lambda + #bar{#Lambda}") +
+           (TString(mode) == "nearest" ? ", nearest jet" : ", all pairs");
+  }
+  TString collision() const
+  {
+    return oo ? "O+O, #sqrt{s_{NN}} = 200 GeV" : "p+p, #sqrt{s} = 200 GeV";
+  }
+  TString window() const
+  {
+    return ks ? "0.475 < m < 0.512 GeV" : "1.110 < m < 1.122 GeV";
+  }
+};
 
-  TLatex jet_pt;
-  jet_pt.SetNDC();
-  jet_pt.SetTextFont(42);
-  jet_pt.SetTextSize(0.04);
-  jet_pt.SetTextAlign(31);
-  jet_pt.DrawLatex(1.0 - gPad->GetRightMargin(), 0.94, pt_range);
+void angular_text(double x, double y, const TString &value, double size, int align = 12)
+{
+  TLatex t;
+  t.SetNDC();
+  t.SetTextFont(42);
+  t.SetTextSize(size);
+  t.SetTextAlign(align);
+  t.DrawLatex(x, y, value);
 }
+
+void angular_header(const MatchingLabels &info, int bin, bool map = false)
+{
+  // The 1D frame reserves headroom above all points and error bars. A COLZ
+  // panel uses a compact external caption to keep its full map unobstructed.
+  const double x = map ? .155 : gPad->GetLeftMargin() + .030;
+  const double y = map ? .96 : .899, right = map ? .951 : .918;
+  const double step = .054;
+  angular_text(x, y, "#it{#bf{sPHENIX}} Internal", .042);
+  angular_text(x, y-step, info.collision(), .035);
+  angular_text(x, y-2*step, info.selection(), .032);
+  angular_text(right, y, info.pair(), .036, 32);
+  const TString radius = info.radius > 0 ? TString::Format("R = %.1f, ", info.radius) : "";
+  angular_text(right, y-step, radius + matching_jet_pt_titles[bin], .033, 32);
+  angular_text(right, y-2*step, info.window(), .032, 32);
+}
+
+double upper_edge(const TH1 &h)
+{
+  double high = 0;
+  for (int i = 1; i <= h.GetNbinsX(); ++i)
+    high = std::max(high, h.GetBinContent(i) + h.GetBinError(i));
+  return high;
+}
+
+void angular_axes(TH1 &h, bool overview)
+{
+  const TString name = h.GetName();
+  const bool map = h.GetDimension() == 2;
+  const double w = h.GetXaxis()->GetBinWidth(1);
+  h.SetStats(false);
+  h.SetTitle("");
+  h.GetXaxis()->SetTitle(name.BeginsWith("delta_eta") ? "#Delta#eta" :
+                         name.BeginsWith("delta_phi") ? "#Delta#phi [rad]" : "#DeltaR");
+  h.GetYaxis()->SetTitle(map ? "#Delta#phi [rad]" : name.EndsWith("_density") ?
+                         "Pairs per unit angular area" : name.BeginsWith("delta_phi") ?
+                         "Pairs / (#pi/25 rad)" : Form("Pairs / %.4g", w));
+  for (auto *a : {h.GetXaxis(), h.GetYaxis()})
+  {
+    a->SetTitleSize(overview ? .055 : .047);
+    a->SetLabelSize(overview ? .049 : .042);
+    a->SetTitleOffset(overview ? 1.20 : 1.35);
+    a->SetTitleFont(42);
+    a->SetLabelFont(42);
+    a->SetNdivisions(505);
+    a->CenterTitle();
+  }
+  // Leave room for the fifth digit before ROOT switches to scientific notation.
+  if (!map && (overview || upper_edge(h)*1.44 >= 9500.))
+    h.GetYaxis()->SetTitleOffset(overview ? 1.56 : 1.68);
+  if (map)
+  {
+    h.GetZaxis()->SetLabelSize(overview ? .046 : .039);
+    h.GetZaxis()->SetTitle("Pairs / bin");
+    h.GetZaxis()->SetTitleOffset(1.28);
+    h.GetZaxis()->SetTitleSize(overview ? .049 : .041);
+    if (h.GetMaximum() > 0)
+    {
+      h.SetMinimum(.5);
+      h.SetMaximum(std::max(1.5, h.GetMaximum() * 1.03));
+    }
+  }
+  else
+  {
+    h.SetMinimum(0);
+    const double peak = upper_edge(h);
+    h.SetMaximum(peak > 0 ? peak * (overview ? 1.14 : 1.44) : 1.);
+    h.SetMarkerStyle(20);
+    h.SetMarkerColor(kBlack);
+    h.SetLineColor(kBlack);
+    h.SetLineWidth(2);
+    h.SetMarkerSize(overview ? .83 : 1.17);
+  }
+}
+
+void finish_matching_plot(TCanvas &c, const TString &name)
+{
+  c.cd();
+  c.Modified();
+  c.Update();
+  c.Print(name);
+}
+
+void draw_pair_hist(TCanvas &single, TCanvas *overview, const TH1 &src,
+                    const MatchingLabels &info, int bin, int row, const TString &folder)
+{
+  const bool map = src.GetDimension() == 2;
+  const int index = row * 3 + bin;
+  for (int panel = 0; panel < (overview ? 2 : 1); ++panel)
+  {
+    if (panel) overview->cd(index+1);
+    else {single.cd(); single.Clear();}
+    const double left = panel ? .199 : (!map && upper_edge(src)*1.44 >= 9500. ? .187 : .158);
+    gPad->SetMargin(left, map ? .205 : .052,
+                    panel ? .173 : .157, panel ? .127 : map ? .196 : .05);
+    gPad->SetTicks(1,1);
+    gPad->SetLogz(map && src.GetMaximum() > 0);
+    // Copying keeps the original histograms and all stored errors intact.
+    auto *h = src.DrawCopy(map ? "COLZ" : "E1 X0", "");
+    if (map) h->GetListOfFunctions()->Clear();
+    angular_axes(*h, panel);
+    if (panel)
+      angular_text(.295, .943, Form("(%c)   %s", 'a'+index, matching_jet_pt_titles[bin]), .051);
+    else
+      angular_header(info,bin,map);
+    if (!src.GetEntries()) angular_text(.50,.42,"No pairs",.041,22);
+    gPad->RedrawAxis();
+    gPad->Modified();
+    if (!panel) finish_matching_plot(single,folder+"/"+src.GetName()+".png");
+  }
+}
+
+void matching_overview(TCanvas &c, const MatchingLabels &info)
+{
+  c.cd();
+  angular_text(.062,.966,"#it{#bf{sPHENIX}} Internal",.030);
+  angular_text(.062,.925,info.collision(),.025);
+  angular_text(.947,.966,info.pair()+Form(",  R = %.1f",info.radius),.026,32);
+  angular_text(.947,.925,info.selection()+",  "+info.window(),.022,32);
+  angular_text(.062,.886,"|#eta_{jet}| #leq 0.7,  |#eta_{V^{0}}| < 1.1,  |z_{PV}| < 10 cm",.021);
+  angular_text(.947,.886,"Statistical uncertainties only",.021,32);
+  for (int i=0; i<12; ++i)
+  {
+    const double x = (i%3)/3., y = .858 - (i/3)*.214;
+    auto *p = new TPad(Form("panel%d",i),"",x,y-.214,x+1./3.,y);
+    p->SetNumber(i+1);
+    p->Draw();
+  }
+}
+
 
 double radial_disk_area(double radius)
 {
@@ -95,11 +245,10 @@ std::unique_ptr<TH1D> radial_density(const TH1D &counts)
 }
 
 void draw_radial_density(TCanvas &canvas, const TH1D &counts, const TString &folder,
-                         const TString &radius_text, const char *pt_range, TDirectory *output = nullptr)
+                         const MatchingLabels &info, int b, TDirectory *output = nullptr)
 {
   const auto density = radial_density(counts);
-  draw_matching_overview_pad(canvas, 0, *density, radius_text, pt_range);
-  canvas.SaveAs(folder + "/" + density->GetName() + ".png");
+  draw_pair_hist(canvas, nullptr, *density, info, b, 4, folder);
   if (output) output->WriteObject(density.get(), density->GetName());
 }
 
@@ -139,15 +288,16 @@ bool draw_radius_comparison(const TString &source_base, const TString &output_ba
     }
   }
 
-  const int colors[] = {TColor::GetColor("#0072B2"), TColor::GetColor("#D55E00"),
-                        TColor::GetColor("#009E73"), TColor::GetColor("#CC79A7"),
-                        TColor::GetColor("#805800"), TColor::GetColor("#56B4E9"), kBlack};
+  const int colors[] = {kBlack,TColor::GetColor("#155bb1"),TColor::GetColor("#c73023"),
+                        TColor::GetColor("#007e5c"),TColor::GetColor("#813e95"),
+                        TColor::GetColor("#9a5a00"),TColor::GetColor("#0098ba")};
+  const int markers[] = {20, 25, 22, 27, 23, 28, 26};
   TString root = output_base + "/radius_comparison";
   if (!bc_zero_only) root += "/allBC";
-  for (const auto category : silicon_categories)
+  for (const auto category : {SiliconCategory::Match})
   {
     const char *category_name = silicon_name(category);
-    const TString folder = root + "/" + output_species + "/" + category_name;
+    const TString folder = root + "/" + output_species;
     gSystem->mkdir(folder, true);
     for (const char *mode : {"nearest", "all_pairs"})
     {
@@ -164,41 +314,35 @@ bool draw_radius_comparison(const TString &source_base, const TString &output_ba
           return false;
         }
         histograms[index] = histogram;
-        histogram->SetStats(false);
+        angular_axes(*histogram, false);
+        histogram->SetMarkerStyle(markers[index]);
+        histogram->SetMarkerColor(colors[index]);
         histogram->SetLineColor(colors[index]);
-        histogram->SetLineWidth(2);
-        largest = std::max(largest, histogram->GetMaximum());
+        largest = std::max(largest, upper_edge(*histogram));
       }
 
-      TCanvas canvas("c_jet_radius_comparison", "V0–jet radius comparison", 1000, 750);
-      canvas.cd();
-      gPad->SetLeftMargin(0.14);
-      gPad->SetBottomMargin(0.14);
-      gPad->SetTopMargin(0.12);
+      TCanvas canvas("c_jet_radius_comparison", "V0-jet radius comparison", 960, 800);
+      canvas.SetCanvasSize(960,800);
+      canvas.SetMargin(.192,.052,.157,.05);
       auto *axis = histograms.front();
-      axis->SetMinimum(0);
-      axis->SetMaximum(largest > 0 ? 1.20 * largest : 1.0);
-      axis->Draw("hist");
-      TLegend legend(0.71, 0.56, 0.90, 0.86);
+      axis->GetYaxis()->SetTitleOffset(1.66);
+      axis->SetMaximum(largest > 0 ? 1.83*largest : 1.);
+      axis->Draw("AXIS");
+      const MatchingLabels info{TString(source_species)=="Kshort",category_name,mode,0.,
+                                bc_zero_only,is_run3oo(source_base)};
+      angular_header(info,2);
+      TLegend legend(.186,.637,.934,.747);
       legend.SetBorderSize(0);
       legend.SetFillStyle(0);
-      legend.SetTextSize(0.034);
-      for (std::size_t index = 0; index < histograms.size(); ++index)
-      {
-        if (index > 0) histograms[index]->Draw("hist same");
-        legend.AddEntry(histograms[index], Form("R = %.1f", jet_radii[index] / 10.0), "l");
-      }
+      legend.SetTextFont(42);
+      legend.SetTextSize(.032);
+      legend.SetNColumns(4);
+      for (std::size_t i=0; i<histograms.size(); ++i)
+        legend.AddEntry(histograms[i],Form("R = %.1f",jet_radii[i]/10.),"pe");
       legend.Draw();
-
-      TLatex label;
-      label.SetNDC();
-      label.SetTextSize(0.036);
-      const char *particle = TString(output_species) == "Kshort" ? "K_{S}^{0}" : "#Lambda + #bar{#Lambda}";
-      const char *pair_type = TString(mode) == "nearest" ? "Nearest jet" : "All pairs";
-      label.DrawLatex(0.14, 0.92, Form("%s, %s, %s", particle, category_name, pair_type));
-      label.SetTextAlign(31);
-      label.DrawLatex(1 - gPad->GetRightMargin(), 0.92, matching_jet_pt_titles[2]);
-      canvas.SaveAs(folder + "/" + name + ".png");
+      for (auto it=histograms.rbegin(); it!=histograms.rend(); ++it) (*it)->Draw("E1 X0 SAME");
+      canvas.RedrawAxis();
+      finish_matching_plot(canvas,folder+"/"+name+".png");
     }
   }
   return true;
@@ -243,8 +387,6 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
   const char *label = is_ks ? "K_{S}^{0}" : "#Lambda^{0} + c.c.";
   const int color[] = {kBlue + 1, kRed + 1, kBlack};
   using lambda_ks_jet::SiliconCategory;
-  using lambda_ks_jet::silicon_categories;
-  using lambda_ks_jet::silicon_index;
   using lambda_ks_jet::silicon_name;
 
   struct Geometry
@@ -253,12 +395,12 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
     TH2D h_map[2][3];
     Long64_t nearest_0p4 = 0, nearest_1p0 = 0;
   };
-  Geometry histograms[4];
+  Geometry matched;
   const char *cuts[] = {"Joined & triggered input", "PV z and crossing selection", "Mass window", "Silicon category",
                         "Finite V0 angles", "Eligible jet of this radius", "Nearest dR<0.4"};
   constexpr int n_cuts = 7;
-  for (auto &sample : histograms)
   {
+    auto &sample = matched;
     auto &h_eta = sample.h_eta;
     auto &h_phi = sample.h_phi;
     auto &h_dr = sample.h_dr;
@@ -273,13 +415,13 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
         h_eta[m][b].SetTitle(title + ";#Delta#eta = #eta_{V^{0}} - #eta_{jet};Pairs");
         h_eta[m][b].SetBins(50, -3, 3);
         h_phi[m][b].SetName("delta_phi_" + suffix);
-        h_phi[m][b].SetTitle(title + ";#Delta#phi = #phi_{V^{0}} - #phi_{jet} (rad);Pairs");
+        h_phi[m][b].SetTitle(title + ";#Delta#phi = #phi_{V^{0}} - #phi_{jet} [rad];Pairs");
         h_phi[m][b].SetBins(50, -TMath::Pi(), TMath::Pi());
         h_dr[m][b].SetName("delta_R_" + suffix);
         h_dr[m][b].SetTitle(title + ";#Delta R;Pairs");
         h_dr[m][b].SetBins(120, 0, 6);
         h_map[m][b].SetName("delta_eta_phi_" + suffix);
-        h_map[m][b].SetTitle(title + ";#Delta#eta;#Delta#phi (rad);Pairs");
+        h_map[m][b].SetTitle(title + ";#Delta#eta;#Delta#phi [rad];Pairs");
         h_map[m][b].SetBins(50, -3, 3, 50, -TMath::Pi(), TMath::Pi());
         TH1 *histograms[] = {&h_eta[m][b], &h_phi[m][b], &h_dr[m][b], &h_map[m][b]};
         for (TH1 *h : histograms)
@@ -309,7 +451,7 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
   };
   const auto advance_all = [&](int stage)
   {
-    for (auto &sample : histograms) sample.cutflow.Fill(stage);
+    matched.cutflow.Fill(stage);
   };
   Long64_t rows = 0;
   while (reader.Next())
@@ -323,10 +465,10 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
     advance_all(3);
 
     const auto selected = lambda_ks_jet::classify_silicon(*nmvtx1, *nmvtx2, *nintt1, *nintt2);
-    Geometry *groups[] = {&histograms[silicon_index(selected)], &histograms[silicon_index(SiliconCategory::Inclusive)]};
-    for (auto *sample : groups) sample->cutflow.Fill(4);
+    if (selected != SiliconCategory::Match) continue;
+    matched.cutflow.Fill(4);
     if (!(std::abs(*eta)<1.1) || !std::isfinite(*phi)) continue;
-    for (auto *sample : groups) sample->cutflow.Fill(5);
+    matched.cutflow.Fill(5);
     if (all_pt.GetSize() == 0) continue;
     if (all_index.GetSize() != all_pt.GetSize() || all_pt.GetSize() != all_deta.GetSize() ||
         all_pt.GetSize() != all_dphi.GetSize() || all_pt.GetSize() != all_dr.GetSize())
@@ -342,22 +484,21 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
       if (!(std::abs(jet_eta[idx]) <= 0.7)) continue;
       if (best == all_pt.GetSize() || all_dr[i] < all_dr[best]) best=i;
       const lambda_ks_jet::JetPair separation{all_deta[i], all_dphi[i], all_dr[i]};
-      for (auto *sample : groups) fill_pair(*sample, 0, all_pt[i] <= 10 ? 0 : 1, separation);
+      fill_pair(matched, 0, all_pt[i] <= 10 ? 0 : 1, separation);
     }
 
     if (best == all_pt.GetSize()) continue;
-    for (auto *sample : groups) sample->cutflow.Fill(6);
+    matched.cutflow.Fill(6);
     const lambda_ks_jet::JetPair nearest{all_deta[best], all_dphi[best], all_dr[best]};
     const int nearest_pt_bin = all_pt[best] <= 10 ? 0 : 1;
-    for (auto *sample : groups)
     {
-      fill_pair(*sample, 1, nearest_pt_bin, nearest);
+      fill_pair(matched, 1, nearest_pt_bin, nearest);
       if (nearest.dr < 0.4)
       {
-        sample->cutflow.Fill(7);
-        ++sample->nearest_0p4;
+        matched.cutflow.Fill(7);
+        ++matched.nearest_0p4;
       }
-      if (nearest.dr < 1.0) ++sample->nearest_1p0;
+      if (nearest.dr < 1.0) ++matched.nearest_1p0;
     }
   }
   if (rows != tree.GetEntries())
@@ -380,9 +521,9 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
   TNamed("matching_tree", tree_name).Write();
   TNamed("input_runs", lambda_ks_jet::format_runs(runs).Data()).Write();
   TNamed("jet_radius", Form("%.1f", jet_radius)).Write();
-  for (const auto category : silicon_categories)
+  for (const auto category : {SiliconCategory::Match})
   {
-    auto &sample = histograms[silicon_index(category)];
+    auto &sample = matched;
     auto &cutflow = sample.cutflow;
     auto &h_eta = sample.h_eta;
     auto &h_phi = sample.h_phi;
@@ -392,46 +533,31 @@ bool plot_v0_jet_channel(const std::vector<int> &runs, const char *input_file, c
     TDirectory *category_dir = output.mkdir(category_name);
     if (!category_dir) return false;
     category_dir->cd();
-    const TString figures = TString::Format("%s/%s", output_dir, category_name);
+    const TString figures = output_dir;
     gSystem->mkdir(figures.Data(), true);
     cutflow.Write();
     TNamed("silicon_category", category_name).Write();
-    TCanvas canvas("c_v0_jet", "V0-jet matching", 1000, 750);
-    TLatex radius_label;
-    radius_label.SetNDC();
-    radius_label.SetTextSize(0.04);
-    const TString radius_text = TString::Format("Anti-k_{T} R = %.1f, %s", jet_radius, category_name);
+    TCanvas canvas("c_v0_jet", "V0-jet matching", 840, 728);
+    canvas.SetCanvasSize(840,728);
     for (int m = 0; m < 2; ++m)
     {
-      TCanvas overview(Form("c_%s_%s", particle, mode[m]), "V0-jet matching", 1650, 1500);
-      overview.Divide(3, 4);
-      for (int b = 0; b < 3; ++b)
+      const MatchingLabels info{is_ks,category_name,mode[m],jet_radius,bc_zero_only,
+                                lambda_ks_jet::is_run3oo(input_file)};
+      TCanvas overview(Form("c_%s_%s",particle,mode[m]),"V0-jet matching",1800,2110);
+      overview.SetCanvasSize(1800,2110);
+      matching_overview(overview,info);
+      for (int b=0; b<3; ++b)
       {
         TH1 *plots[] = {&h_eta[m][b], &h_phi[m][b], &h_dr[m][b], &h_map[m][b]};
-        for (int v = 0; v < 4; ++v)
+        for (int v=0; v<4; ++v)
         {
-          TH1 *h = plots[v];
-          const bool is_map = h->GetDimension() == 2;
-          const char *option = is_map ? "COLZ" : "hist";
-          h->GetXaxis()->SetTitleSize(0.045);
-          h->GetYaxis()->SetTitleSize(0.045);
-          if (!is_map) h->SetMinimum(0);
-          if (is_map && h->GetMaximum() > 0) h->SetMinimum(0.5);
-          canvas.cd();
-          canvas.SetLeftMargin(0.14);
-          canvas.SetBottomMargin(0.14);
-          canvas.SetRightMargin(is_map ? 0.17 : 0.06);
-          canvas.SetLogz(is_map && h->GetMaximum() > 0);
-          h->Draw(option);
-          radius_label.DrawLatex(0.16, 0.94, radius_text.Data());
-          canvas.SaveAs(Form("%s/%s.png", figures.Data(), h->GetName()));
-          draw_matching_overview_pad(overview, v * 3 + b + 1, *h, radius_text, matching_jet_pt_titles[b]);
+          draw_pair_hist(canvas,&overview,*plots[v],info,b,v,figures);
           category_dir->cd();
-          h->Write();
+          plots[v]->Write();
         }
-        draw_radial_density(canvas, h_dr[m][b], figures, radius_text, matching_jet_pt_titles[b], category_dir);
+        draw_radial_density(canvas,h_dr[m][b],figures,info,b,category_dir);
       }
-      overview.SaveAs(Form("%s/%s_overview.png", figures.Data(), mode[m]));
+      finish_matching_plot(overview,figures+"/"+mode[m]+"_overview.png");
     }
 
     std::ofstream summary(Form("%s/summary.txt", figures.Data()));
@@ -464,9 +590,9 @@ void plot_v0_jet_delta_r_density(const char *plots_dir, double jet_radius = 0.0)
   using namespace lambda_ks_jet;
   const int requested = jet_radius == 0.0 ? 0 : jet_radius_code("plot_v0_jet_delta_r_density", jet_radius);
   if (jet_radius != 0.0 && requested == 0) return;
-  gStyle->SetOptStat(0);
-  gStyle->SetOptTitle(0);
-  TCanvas canvas("c_v0_jet_density", "V0-jet radial density", 1000, 750);
+  lfplot::init();
+  TCanvas canvas("c_v0_jet_density", "V0-jet radial density", 840, 728);
+  canvas.SetCanvasSize(840,728);
   for (int radius : jet_radii)
   {
     if (requested && radius != requested) continue;
@@ -480,11 +606,10 @@ void plot_v0_jet_delta_r_density(const char *plots_dir, double jet_radius = 0.0)
         Error("plot_v0_jet_delta_r_density", "Cannot read %s", path.Data());
         continue;
       }
-      for (const auto category : silicon_categories)
+      for (const auto category : {SiliconCategory::Match})
       {
         const char *name = silicon_name(category);
-        const TString figures = folder + "/" + name;
-        const TString radius_text = TString::Format("Anti-k_{T} R = %.1f, %s", radius / 10.0, name);
+        const TString figures = folder;
         gSystem->mkdir(figures, true);
         for (const char *mode : matching_pair_modes)
         {
@@ -497,7 +622,8 @@ void plot_v0_jet_delta_r_density(const char *plots_dir, double jet_radius = 0.0)
               Error("plot_v0_jet_delta_r_density", "Missing %s in %s", key.Data(), path.Data());
               continue;
             }
-            draw_radial_density(canvas, *counts, figures, radius_text, matching_jet_pt_titles[b]);
+            const MatchingLabels info{TString(species)=="Kshort",name,mode,radius/10.,true,is_run3oo(plots_dir)};
+            draw_radial_density(canvas,*counts,figures,info,b);
           }
         }
       }
@@ -514,8 +640,7 @@ void plot_v0_jet_radius_comparison(const char *input = lambda_ks_jet::default_da
   const TString choice(channel);
   const TString dataset = input_directory(input);
   const TString base = output_base ? TString(output_base) : analysis_directory(dataset, "matching") + "/plots";
-  gStyle->SetOptStat(0);
-  gStyle->SetOptTitle(0);
+  lfplot::init();
   if (choice != "both" && choice != "Kshort" && choice != "Lambda0")
   {
     Error("plot_v0_jet_radius_comparison", "channel must be both, Kshort, or Lambda0");
@@ -554,9 +679,7 @@ void plot_v0_jet(const char *channel = "both", bool bc_zero_only = true,
   const auto runs = available_runs("plot_v0_jet", {pattern}, requested);
   if (runs.empty()) return;
 
-  gStyle->SetOptStat(0);
-  gStyle->SetOptTitle(0);
-  gStyle->SetNumberContours(100);
+  lfplot::init();
   const TString base = output_base ? TString(output_base) : analysis_directory(dataset, "matching") + "/plots";
   for (int radius_code : radii)
   {

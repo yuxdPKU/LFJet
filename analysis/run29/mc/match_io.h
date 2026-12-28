@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vertex_window.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -21,6 +22,8 @@ struct MatchEvent
 
 struct MatchedV0
 {
+  double truth_production_z = missing_z;
+  float reco_pv_z = missing_z;
   int mother_id = 0, pdg = 0, primary_id = 0, parent_id = 0, parent_pdg = 0, xi_origin = 0;
   bool xi_root = false, covered = false, pair = false, selected = false;
   bool silicon_pair = false, silicon_bc0 = false;
@@ -41,6 +44,7 @@ struct MatchedOS
   float pt = 0.f, eta = 0.f, phi = 0.f, mass = 0.f;
   int region = 0;
   float dr = 0.f;
+  float reco_pv_z = missing_z;
 };
 
 class MatchWriter

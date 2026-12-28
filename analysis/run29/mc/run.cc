@@ -239,7 +239,7 @@ void publish_counts(const ScanOptions &o,Raw &raw,const std::map<Exposure,long l
   meta << "{\n  \"input_mode\":\"" << (matched?"match":"segments") << "\",\n  \"binary_sha256\":\"" << binary << "\",\n  \"manifest_sha256\":\"" << sha256(text)
        << "\",\n  \"min_weight_exclusive\":" << number(o.weight) << ",\n  \"daughter_pt_min\":" << number(o.daughter_pt)
        << ",\n  \"config\":" << json_string(config_text) << ",\n  \"combined_label\":\"" << label
-       << "\",\n  \"selection\":\"Run 29 eta07, |etaV0|<1.1. K/M includes BC0, MVTX, INTT, KFParticle and mass window\","
+       << "\",\n  \"selection\":\"Run 29 eta07_z10. T: primary charged target decays, |G4 mother production z|<=10 cm, all stored mother eta. A: T with |etaV0|<1.1. R uses KFP |primary_vertex_z|<=10 cm independently. No truth daughter eta cut at any stage. Tracking Pair/A, selection F/Pair (BC0, MVTX, INTT, KFParticle and mass window), total F/T; fiducial correction A/(R+Xi)\","
        << "\n  \"input_events\":" << events << ",\n  \"segments\":" << segments << "\n}\n";
   meta.close();
   if (fs::exists(target)) fs::rename(target,backup);

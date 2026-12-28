@@ -1,0 +1,21 @@
+universe = vanilla
+initialdir = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/merge
+executable = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/merge/match.sh
+arguments = $(sample) $(first)
+request_cpus = 1
+request_memory = 4000MB
+request_disk = 1500MB
+should_transfer_files = NO
+retry_request_memory_increase = RequestMemory + 1024
+retry_request_memory_max = 14000MB
+periodic_hold = JobStatus == 2 && JobCurrentStartDate > 0 && time()-JobCurrentStartDate > 15000
+on_exit_hold = ExitBySignal || ExitCode != 0
+notification = Never
+output = /sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29/$(sample)/match/full_40000_eta07_z10/log/$(first)-$(Cluster).out
+error = /sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29/$(sample)/match/full_40000_eta07_z10/log/$(first)-$(Cluster).err
+log = /tmp/xyu3-run29-svtx-m-$(Cluster).log
++LFJetCampaign = "LFJet-match-run29-svtx"
++LFJetCode = "59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d"
++LFJetSample = "$(sample)"
++LFJetFirst = $(first)
+queue 1

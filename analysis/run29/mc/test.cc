@@ -43,6 +43,8 @@ int main()
   ev.links[-4]={{0,49,true,true},{2,48,true,true}};
   ev.candidates.push_back({3122,{2,0},{2212,-211},true,true,1,0,0,1.115});
   ev.candidates.push_back({310,{2,0},{211,-211},true,true,1,0,0,.497});
+  ev.mothers[0].production_z=0.;
+  for (auto &c:ev.candidates) c.primary_vertex_z=0.;
   const Cuts window{7,14,-1,15,0};
   Counts n;
   analyze(n,ev,{0,7,14,15,0});
@@ -73,13 +75,53 @@ int main()
     p.pz=std::sinh(1.101);
     Counts feedin;
     analyze(feedin,pc,window);
-    assert(!feedin.count("E,pt,Lambda,Inclusive,all,1,T"));
+    assert(feedin.at("E,pt,Lambda,Inclusive,all,1,T")==1);
+    assert(feedin.at("B,Lambda,Inclusive,all,1,T")==1);
+    assert(!feedin.count("B,Lambda,Inclusive,all,1,A"));
+    assert(!feedin.count("B,Lambda,Inclusive,all,1,Pair"));
+    assert(!feedin.count("E,eta,Lambda,Inclusive,all,10,T"));
+    assert(feedin.at("E,pt,Lambda,OutsideJC,pt5_inf,1,T")==1);
+    assert(!feedin.count("B,Lambda,JC,pt5_inf,1,T"));
     assert(feedin.at("B,Lambda,JC,pt5_inf,1,R")==1);
     pc.candidates[0].eta=1.101f;
     Counts outeta;
     analyze(outeta,pc,window);
     assert(!outeta.count("B,Lambda,JC,pt5_inf,1,R"));
     assert(!inclusive(1.0,+1.1) && !inclusive(1.0,-1.1));
+  }
+  for (double sign : {-1.,1.}) {
+    Event at=ev;
+    at.mothers[0].production_z=sign*10.;
+    at.candidates[0].primary_vertex_z=sign*10.;
+    Counts boundary;
+    analyze(boundary,at,window);
+    assert(boundary.at("B,Lambda,JC,pt5_inf,1,F")==1);
+    at.mothers[0].production_z=sign*10.01;
+    Counts feed;
+    analyze(feed,at,window);
+    assert(!feed.count("B,Lambda,Inclusive,all,1,T"));
+    assert(feed.at("B,Lambda,JC,pt5_inf,1,R_z_feed_in")==1);
+    assert(feed.at("B,Lambda,Inclusive,all,1,R")==1);
+    assert(feed.at("D,Lambda,Primary,out,none,-1,JC,pt5_10,1")==1);
+    at.mothers[0].production_z=sign*9.99;
+    auto& c=at.candidates.front();
+    for(float z : {float(sign*10.01),float(missing_z)}) {
+      c.primary_vertex_z=z;
+      Counts lost;
+      analyze(lost,at,window);
+      for(auto k:{"T","A","M"})assert(lost.at(string("B,Lambda,JC,pt5_inf,1,")+k)==1);
+      for(auto k:{"K","F","R"})assert(!lost.count(string("B,Lambda,JC,pt5_inf,1,")+k));
+      assert(lost.at("Q,selected_OS")==1); // The unrelated pion pair remains in raw mass spectra.
+    }
+    auto alternative=ev.candidates[0];
+    at.candidates.push_back(alternative);
+    Counts rescued;
+    analyze(rescued,at,window);
+    assert(rescued.at("B,Lambda,Inclusive,all,1,F")==1);
+    at.candidates.clear();
+    Counts none;
+    analyze(none,at,window);
+    assert(none.at("B,Lambda,Inclusive,all,1,M")==1);
   }
   // Removing either quality requirement must affect K, never M.
   for (int cut = 0; cut < 4; ++cut)
@@ -123,7 +165,12 @@ int main()
   Counts moved;
   analyze(moved,ev,window);
   assert(moved["Q,clone_or_shared_track"]==1);
-  assert(moved["B,Lambda,JC,pt5_inf,1,F"]==1 && moved["B,Lambda,JC,pt5_inf,1,K"]==0);
+  // Even with a forward daughter the mother must count in A, Pair and F.
+  for (const std::string prefix:{"B,Lambda,JC,pt5_inf,1,","E,pt,Lambda,JC,pt5_inf,1,"}) {
+    assert(moved.at(prefix+"Pair")==1 && moved.at(prefix+"F")==1);
+    assert(moved.at(prefix+"A")==1 && moved.at(prefix+"M")==1 && moved.at(prefix+"K")==1);
+  }
+  assert(moved["B,Lambda,JC,pt5_inf,1,F"]==1 && moved["B,Lambda,JC,pt5_inf,1,K"]==1);
   assert(moved["B,Lambda,JC,pt5_inf,1,Same"]==0);
   assert(moved["B,Lambda,PC+,pt5_inf,2,R"]==1 && moved["B,Lambda,PC,pt5_inf,2,R"]==1);
   assert(locate(reference(ev.truth_jets),1,0,-TMath::PiOver2()).region=="PC-");

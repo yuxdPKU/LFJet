@@ -1,3 +1,4 @@
+#include "../../style/MC29Style.h"
 // Run 29 preliminary control, fitted closure, and migration figures.
 #include "../include/lfjet_csv.h"
 #include "../include/v0_candidate_categories.h"
@@ -76,7 +77,7 @@ std::string interval(double low, double high)
 
 std::string threshold_label(const Threshold &cut)
 {
-  return "Jet p_{T} > " + std::to_string(cut.pt) + " GeV/c";
+  return "Jet p_{T} > " + std::to_string(cut.pt) + " GeV";
 }
 
 void label(double x, double y, const std::string &text, double size)
@@ -91,8 +92,7 @@ void label(double x, double y, const std::string &text, double size)
 void save(TCanvas &canvas, const Path &base,
           const std::vector<TObject *> &objects, const char *definition)
 {
-  canvas.Modified();
-  canvas.Update();
+  lfmcplot::finish(canvas);
   canvas.SaveAs((base.string() + ".png").c_str());
   canvas.SaveAs((base.string() + ".pdf").c_str());
   for (const auto *extension : {".png", ".pdf"})
@@ -149,13 +149,15 @@ Side side(const Row &row, const std::string &prefix, bool reconstruction)
   const auto &state = result.state;
   const auto &region = result.region;
   const bool lost = reconstruction && region == "lost_candidate";
+  const bool feed_in = !reconstruction && (region=="outside_z" || region=="outside_eta");
   if (result.jet < -1 || result.jet >= static_cast<int>(jet_edges.size()) ||
       result.v0 < -1 || result.v0 >= n_v0 ||
       (state != "selected" && state != "underthreshold" && state != "dropped_eta" &&
        state != "dropped_overlap" && state != "lost_jet") ||
       (state == "selected" && result.jet <= 0) ||
       (state == "lost_jet" && result.jet != -1) ||
-      (!lost && ((state == "selected" && !cone(region) && region != "outcone") ||
+      (feed_in && result.v0>=0) ||
+      (!lost && !feed_in && ((state == "selected" && !cone(region) && region != "outcone") ||
                  (state != "selected" && region != state && region != "no_jet"))) ||
       (lost && result.v0 >= 0))
     throw std::invalid_argument("Invalid " + prefix + " response phase-space category");
@@ -249,7 +251,7 @@ std::array<Matrix, 3> project(const std::vector<Response> &rows, const Threshold
   jet.reco.insert(jet.reco.end(), {"Below cut", "Jet rejected", "No jet"});
 
   Matrix region{"cone", "Cone assignment", {"JC", "PC+", "PC-", "Out"}, {"JC", "PC+", "PC-", "Out"}, {}, {}};
-  region.truth.insert(region.truth.end(), {"Below jet cut", "Jet rejected", "No jet"});
+  region.truth.insert(region.truth.end(), {"Below jet cut", "Jet rejected", "No jet", "Out z", "Out #eta"});
   region.reco.insert(region.reco.end(), {"Below jet cut", "Jet rejected", "No jet", "Lost V^{0}"});
 
   for (const auto &row : rows)
@@ -264,7 +266,7 @@ std::array<Matrix, 3> project(const std::vector<Response> &rows, const Threshold
     // Keep the measured jet pT when only the V0 candidate was lost.
     jet.add(tx ? t.jet - first_jet : jet_bin_count + lost_jet_group(t),
             ry ? r.jet - first_jet : jet_bin_count + lost_jet_group(r), row.count);
-    region.add(tx ? cone_name(t) : 4 + lost_jet_group(t),
+    region.add(t.region=="outside_z" ? 7 : t.region=="outside_eta" ? 8 : tx ? cone_name(t) : 4 + lost_jet_group(t),
                lost ? 7 : ry ? cone_name(r) : 4 + lost_jet_group(r), row.count);
     const bool t_inside = t_cone && t.v0 >= 0, r_inside = r_cone && r.v0 >= 0;
     if (t_inside || r_inside)
@@ -286,7 +288,7 @@ void draw_matrices(const Path &out, const Threshold &cut, const std::string &nam
 {
   const auto basename = "response_" + cut.group + (name == "combined" ? "" : "_" + name);
   std::vector<std::unique_ptr<TH2D>> hists;
-  TCanvas canvas(basename.c_str(), "", 1500, 500);
+  TCanvas canvas(basename.c_str(), "", 1840, 760);
   canvas.Divide(3, 1, .002, .002);
   std::vector<TObject *> objects;
   for (std::size_t panel = 0; panel < matrices.size(); ++panel)
@@ -320,20 +322,31 @@ void draw_matrices(const Path &out, const Threshold &cut, const std::string &nam
     }
 
     canvas.cd(panel + 1);
-    gPad->SetMargin(.18, .13, .22, .23);
+    gPad->SetMargin(.21, .17, .25, .29);
     gPad->SetTicks(1, 1);
-    h->Draw("COLZ TEXT");
-    label(.18, .93, m.title, .048);
-    label(.18, .88, threshold_label(cut) + "  |  " + label_name, .036);
-    label(.18, .83, "Run 29 nominal  |  Weighted truth-column fractions", .030);
-    label(.18, .79, "|#eta_{jet}| < 1.1  |  Primary V^{0}", .032);
-    label(.46, .061, panel == 2 ? "Truth cone" : "Truth p_{T} [GeV/c]", .034);
+    h->Draw("COLZ");
+    // Only populated cells are labelled. Use high contrast at both ends of kBird.
+    for (int x=0; x<nx; ++x) for (int y=0; y<ny; ++y)
+    {
+      const auto fraction=h->GetBinContent(x+1,y+1);
+      if (!(fraction>0)) continue;
+      TLatex cell; cell.SetTextFont(42); cell.SetTextAlign(22);
+      cell.SetTextSize(.022); cell.SetTextColor(fraction<.35?kWhite:kBlack);
+      cell.DrawLatex(x+.5,y+.5,fraction<.005?"<.01":Form("%.2f",fraction));
+    }
+    if(panel==0) lfmcplot::mark(.05,.961,.038);
+    else if(panel==1) label(.08,.914,"Run 29, anti-k_{T}, R = 0.4",.036);
+    else label(.05,.914,"Weighted truth-column fractions",.035);
+    label(.21, .85, m.title, .041);
+    label(.21, .80, threshold_label(cut) + "  |  " + label_name, .036);
+    label(.21, .75, "|#eta_{jet}| #leq 0.7  |  Primary V^{0}", .032);
+    label(.40, .026, panel == 2 ? "Truth cone" : "Truth p_{T} [GeV]", .034);
     TLatex y;
     y.SetNDC();
     y.SetTextFont(42);
     y.SetTextSize(.035);
     y.SetTextAngle(90.);
-    y.DrawLatex(.02, .37, panel == 2 ? "Reco cone" : "Reco p_{T} [GeV/c]");
+    y.DrawLatex(.04, .36, panel == 2 ? "Reco cone" : "Reco p_{T} [GeV]");
     if (m.bins.empty()) label(.40, .50, "No supported bins", .040);
     objects.push_back(h.get());
     hists.push_back(std::move(h));
@@ -344,7 +357,7 @@ void draw_matrices(const Path &out, const Threshold &cut, const std::string &nam
        "Jet and cone projections use matched primary V0 mothers with at least one side passing "
        "the jet threshold and either side in the V0 pT axis. The V0 pT projection additionally requires "
        "an accepted cone and a V0 pT bin on at least one side. Jet migration is V0-mother-weighted. "
-       "The stored reconstructed-jet branch omits pT below 5 GeV/c, so a missing reco jet can include that region.");
+       "The stored reconstructed-jet branch omits pT below 5 GeV, so a missing reco jet can include that region.");
 }
 
 struct Point
@@ -452,8 +465,8 @@ void draw_curves(const Path &out, const std::string &name, const std::string &ti
                  bool fraction = false, bool fitted_closure = false)
 {
   std::vector<std::unique_ptr<TGraphErrors>> graphs;
-  TCanvas canvas(name.c_str(), "", 850, 420);
-  canvas.SetMargin(.135, .035, .145, .21);
+  TCanvas canvas(name.c_str(), "", 1160, 820);
+  canvas.SetMargin(.16, .05, .16, .055);
   canvas.SetTicks(1, 1);
   double bottom = 0., top = fitted_closure ? 1.0 : 0.;
   for (const auto &points : curves)
@@ -464,11 +477,14 @@ void draw_curves(const Path &out, const std::string &name, const std::string &ti
     }
   const double delta = top > bottom ? top - bottom : 1.;
   auto *frame = canvas.DrawFrame(v0_edges.front(), bottom - (bottom < 0. ? .06 * delta : 0.),
-                                v0_edges.back(), fraction ? std::min(1.05, top + .30 * delta) : top + .30 * delta);
-  frame->SetTitle((";V^{0} p_{T} [GeV/c];" + y_title).c_str());
+                                v0_edges.back(), top + .56 * delta);
+  frame->SetTitle((";V^{0} p_{T} [GeV];" + y_title).c_str());
   frame->GetYaxis()->SetTitleOffset(1.10);
-  label(.135, .92, title, .051);
-  label(.135, .855, note, .034);
+  lfmcplot::mark(.19,.89,.042);
+  label(.19,.767,title,.033);
+  label(.19,.714,note,.028);
+  frame->GetXaxis()->SetTitleOffset(1.17);
+  frame->GetYaxis()->SetMaxDigits(4);
   if (fitted_closure)
   {
     auto *reference = new TLine(v0_edges.front(), 1., v0_edges.back(), 1.);
@@ -478,12 +494,12 @@ void draw_curves(const Path &out, const std::string &name, const std::string &ti
     reference->Draw();
   }
 
-  auto *legend = new TLegend(.20, .67, .88, .77);
+  auto *legend = new TLegend(.61, .80, .933, .927);
   legend->SetNColumns(3);
   legend->SetBit(TObject::kCanDelete);
   legend->SetBorderSize(0);
   legend->SetFillStyle(0);
-  legend->SetTextSize(.046);
+  legend->SetTextSize(.038);
   std::vector<TObject *> objects;
   for (std::size_t i = 0; i < curves.size(); ++i)
   {
@@ -562,7 +578,7 @@ int main(int argc, char **argv)
     const Path tables(argv[1]), output(argv[2]);
     const auto rows = read_response(tables / "joint_response.csv");
     std::filesystem::create_directories(output);
-    gROOT->SetBatch(true);
+    lfmcplot::init();
     gStyle->SetPalette(kBird);
     gStyle->SetPaintTextFormat(".2f");
     std::vector<Row> projections;

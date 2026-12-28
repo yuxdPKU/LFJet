@@ -1,0 +1,29 @@
+universe = vanilla
+notification = Never
+ctrl = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor
+folder = /sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29/$(sample)/merge/full_40000
+initialdir = $(ctrl)/merge
+executable = $(ctrl)/merge/index_part.sh
+arguments = $(sample) $(channel)
+should_transfer_files = YES
+when_to_transfer_output = ON_EXIT
+transfer_output_files = ""
+request_cpus = 1
+request_memory = 1024MB
+retry_request_memory_increase = RequestMemory + 1536
+retry_request_memory_max = 12000MB
+request_disk = 4000MB
+priority = 22
+job_lease_duration = 3600
+kill_sig = SIGTERM
+periodic_hold = (JobStatus == 2) && (JobCurrentStartDate > 0) && (time() - JobCurrentStartDate > 40000)
+on_exit_hold = (ExitBySignal == True) || (ExitCode != 0)
+output = $(ctrl)/merge/logs/$(channel)-$(Cluster).$(Process).out
+error = $(ctrl)/merge/logs/$(channel)-$(Cluster).$(Process).err
+log = /tmp/lfjet-xyu3-merge29-$(sample)-full_40000-$(Cluster).log
++LFJetCampaign = "LFJet-index-run29-svtx"
++LFJetSample = "$(sample)"
++LFJetChannel = "$(channel)"
++LFJetTag = "full_40000"
++LFJetCode = "59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d"
+queue sample,channel from items.tsv

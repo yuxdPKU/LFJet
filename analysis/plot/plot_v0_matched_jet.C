@@ -204,13 +204,13 @@ void collect_run(int run, int radius, const TString &pattern, const MatchedChann
     const auto selected = classify_silicon(*mvtx1, *mvtx2, *intt1, *intt2);
     const auto fill_species = [&](Species species)
     {
-      for (const auto category : {SiliconCategory::Inclusive, selected})
+      if (selected == SiliconCategory::Match)
       {
-        const int category_index = silicon_index(category);
+        const int category_index = silicon_index(selected);
         auto &plots = qa[species].categories[category_index];
         ++plots.candidates;
         const unsigned int bit = 1u << (species * silicon_categories.size() + category_index);
-        if (seen & bit) continue;
+        if (seen & bit) return;
         seen |= bit;
         const auto n_stored = jets[JetEnergy]->GetSize();
         for (std::size_t i = 0; i < jets.size(); ++i)
@@ -301,14 +301,14 @@ void write_qa(const TString &folder, const TString &dataset, const TString &patt
   TNamed("jet_selection", jet_selection).Write();
   TNamed("region_selection", Form("in_jet: dR < %.2f to the leading eligible abs(eta_jet)<=0.7 jet with the fit PC overlap veto",
                                   cone_radius)).Write();
-  TNamed("jet_counting", "One leading eligible jet per run/event/radius per silicon category; inclusive is the union").Write();
+  TNamed("jet_counting", "One leading eligible jet per run/event/radius for silicon-matched candidates").Write();
   const TString header = TString::Format("#font[72]{sPHENIX} Internal, %s",
                                          is_run3oo(dataset) ? "run3oo" : "run3pp");
-  for (const auto category : silicon_categories)
+  for (const auto category : {SiliconCategory::Match})
   {
     auto &data = qa.categories[silicon_index(category)];
     const char *name = silicon_name(category);
-    const TString path = folder + "/" + name;
+    const TString path = folder;
     gSystem->mkdir(path, true);
     TDirectory::TContext context(out.mkdir(name));
     TParameter<Long64_t>("selected_candidates", data.candidates).Write();

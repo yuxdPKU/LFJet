@@ -44,6 +44,11 @@ struct MatchedEvent
   std::vector<MatchedOS> candidates;
 };
 
+inline bool truth_fiducial(double eta,double production_z)
+{
+  return in_vertex_window(production_z) && std::abs(eta)<lambda_ks_jet::v0_eta_acceptance;
+}
+
 inline bool inclusive(double pt,double eta)
 {
   return std::abs(eta)<lambda_ks_jet::v0_eta_acceptance && lambda_ks_jet::v0_pt_bin(pt)>=0;
@@ -94,10 +99,11 @@ inline MatchedEvent match_event(const Event &ev,int segment,double threshold)
   {
     ++out.qa["OS"];
     const bool selected=mass_bin(c)>=0;
+    if (!in_vertex_window(c.primary_vertex_z)) ++out.qa["OS_outside_reco_z"];
     if (selected) ++out.qa["selected_OS"];
     float dr;
     const int r=cone(reco,c.eta,c.phi,dr);
-    if (r!=Outside) result.candidates.push_back({c.pdg,{c.id[0],c.id[1]},selected,c.pt,c.eta,c.phi,c.mass,r,dr});
+    if (r!=Outside) result.candidates.push_back({c.pdg,{c.id[0],c.id[1]},selected,c.pt,c.eta,c.phi,c.mass,r,dr,c.primary_vertex_z});
   }
 
   const auto selected=select(ev,threshold);
@@ -119,11 +125,17 @@ inline MatchedEvent match_event(const Event &ev,int segment,double threshold)
 
     MatchedV0 v;
     const double eta=pseudorapidity(m.px,m.py,m.pz);
-    v.truth_region=cone(truth,eta,std::atan2(m.py,m.px),v.truth_dr);
+    v.truth_production_z=m.production_z;
+    v.reco_pv_z=c?c->primary_vertex_z:missing_z;
+    const bool truth_ok=truth_fiducial(eta,m.production_z);
+    if (!in_vertex_window(m.production_z)) ++out.qa["outside_truth_z_"+name];
+    if (c && !in_vertex_window(m.production_z)) ++out.qa["reco_from_outside_truth_z_"+name];
+    v.truth_dr=NAN;
+    v.truth_region=truth_ok ? cone(truth,eta,std::atan2(m.py,m.px),v.truth_dr) : Outside;
     v.reco_dr=NAN;
     if (c) v.reco_region=cone(reco,c->eta,c->phi,v.reco_dr);
     // The union keeps truth losses, reco feed-in and the inclusive control.
-    if (!v.truth_region && !v.reco_region && !inclusive(std::hypot(m.px,m.py),eta) &&
+    if (!v.truth_region && !v.reco_region && !(truth_ok && inclusive(std::hypot(m.px,m.py),eta)) &&
         !(c && inclusive(c->pt,c->eta))) continue;
     v.mother_id=m.id; v.pdg=m.pdg; v.primary_id=m.primary_id; v.parent_id=m.parent_id;
     v.parent_pdg=m.parent_pdg; v.xi_origin=m.xi_origin; v.xi_root=m.xi_root;
@@ -155,6 +167,7 @@ inline Mother unpack(const MatchedV0 &v)
   Mother m{v.mother_id,v.pdg,v.parent_id,v.parent_pdg,v.primary_id,v.xi_origin,v.px,v.py,v.pz,v.e,{},v.xi_root};
   for (int i=0;i<2;++i)
     m.d[i]={v.daughter_id[i],v.daughter_pdg[i],v.daughter_px[i],v.daughter_py[i],v.daughter_pz[i],v.daughter_e[i]};
+  m.production_z=v.truth_production_z;
   return m;
 }
 }

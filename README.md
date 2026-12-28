@@ -20,7 +20,7 @@ The main dataset is Run 3 p+p at √s = 200 GeV. The repository also includes da
 | Efficiency and purity | Studied track pairs, silicon matching, decay radii, final selection, comparisons with PPG-16 and candidate purity. | A few high-weight events dominate some low-jet-pₜ bins. Closure remains unresolved in some bins. |
 | Tracking embedding | Identified Run 79516 as a reference and defined a first test using real jet events. | End-to-end validation is pending. This repository does not yet include a runnable embedding workflow. |
 
-**Check the production identifier before combining files.** The current Run 29 [production metadata](MC/pp_sim_run29_condor/code.json) and [merge program](MC/pp_sim_run29_condor/merge/run29_merge.cc) use a digest beginning with `c3557b18`. The historical [z10 controller](analysis/run29_z10/control.py) and [reader](analysis/run29_z10/mc/manifest.h) expect `53c5eec1`. Both use the snapshot name `full_40000`. Compare the full digests, input lists and vertex definitions. Keep the integrity checks enabled.
+**Check the production identifier before combining files.** The [Run 29 production metadata](MC/pp_sim_run29_condor/code.json) records digest `59b481c9` (prefix). Earlier campaigns also used `full_40000`. Compare the full digests, input lists and vertex definitions before using the [Run 29 controller](analysis/run29/control.py).
 
 At the December 21 inventory check, each current Run 29 sample had 10,000 segment markers in `manifests`. Its active `merge` and `match` directories were empty. Verify receipts, segment contents and merged outputs before treating these samples as ready for analysis.
 
@@ -47,8 +47,7 @@ LFJet/
 │   ├── plot/                    V⁰–jet and MC plots
 │   ├── mc/                      Run 28 offline CLI, tests and workflow
 │   ├── mc_run29_leading/        Run 29 exposure, leading jets and sample overlap
-│   ├── run29/                   Earlier standalone Run 29 analysis
-│   ├── run29_z10/               Standalone Run 29 analysis with vertex z cuts
+│   ├── run29/                   Run 29 analysis with the vertex z selection
 │   ├── geometric_acceptance/    Daughter acceptance
 │   ├── tracking_efficiency/     Track links, silicon, vertex and decay studies
 │   ├── selection_efficiency/    Mass windows, hypotheses and deduplication
@@ -61,7 +60,7 @@ LFJet/
 └── myCondor*.job                Data, Seed, Run 28 and Run 29 job descriptions
 ```
 
-Both `analysis/run29/` and `analysis/run29_z10/` have their own C++ sources and selection headers. Changes to `analysis/include/` do not propagate automatically. Record the directory you built and the Git commit when comparing results.
+`analysis/run29/` has its own C++ sources and selection headers. Changes to `analysis/include/` do not propagate automatically. Record the directory you built and the Git commit when comparing results.
 
 <a id="build"></a>
 ## Build and test
@@ -109,14 +108,14 @@ Run these commands from the repository root. The first two display command-line 
 python3 -B generate_dst_lists.py --help
 python3 -B MC/pp_sim_run29_condor/submit_run29.py --help
 bash analysis/mc/workflow.sh check
-bash analysis/run29_z10/run29.sh build
+bash analysis/run29/run29.sh build
 ```
 
 For a quick test of selections, associations, feed-down and binning without production ROOT files, run the following in a development copy.
 
 ```bash
 source /opt/sphenix/core/bin/sphenix_setup.sh -n new.5
-for d in analysis/mc analysis/run29_z10/mc; do
+for d in analysis/mc analysis/run29/mc; do
   python3 "$LFJET_GUARD" --timeout 600 -- bash -ec '
     cd "$1"
     make -s -j2 test_scan
@@ -130,16 +129,15 @@ done
 
 ### 1. Prepare Track and Seed inputs
 
-The [list generator](generate_dst_lists.py) defaults to `ana585_2026p006_v001` tracking and `pro001_pcdb001_v001` CaloFitting in Run 3 p+p. It pairs tracks and seeds by run and tracking segment, then groups them by calorimeter segment. The second command checks existing lists without rewriting them.
+The [list generator](generate_dst_lists.py) checks FileCatalog and Lustre for `ana591_2026p007_v001` tracking and `pro001_pcdb001_v001` CaloFitting in Run 3 p+p. It pairs tracks and seeds by run and tracking segment, then writes up to 50 pairs per job within one calorimeter segment. The second command checks existing lists without rewriting them.
 
 ```bash
-mkdir -p "$LFJET_ROOT/analysis/out"
-LIST_BASE="$LFJET_ROOT/analysis/out/input_lists_ana585"
-python3 -B generate_dst_lists.py --output "$LIST_BASE" --timeout 300
-python3 -B generate_dst_lists.py --output "$LIST_BASE" --check --timeout 300
+LIST_BASE=$(mktemp -d "$LFJET_ROOT/log/input_lists_ana591.XXXXXXXX") || exit 1
+python3 -B generate_dst_lists.py --output "$LIST_BASE" --timeout 1200
+python3 -B generate_dst_lists.py --output "$LIST_BASE" --check --timeout 1200
 ```
 
-The generator writes `track_list/` and `seed_list/`. The data submission script expects `track_list_<dataset>/` and `seed_list_<dataset>/`. The seed-only entry point uses `seed_list_run3pp_ana591/`. Point the appropriate script at the verified lists and check the filename patterns. Verify event IDs even when the run numbers match.
+For production, install both verified directories together under the project root. The run3pp script reads track_list_run3pp_ana591/ and seed_list_run3pp_ana591/ and takes run numbers from the Track directories. Archive the previous lists first and use a clean output directory whenever the grouping changes. The last segment field in each filename identifies the first tracking segment in that list. Verify event IDs even when the run numbers match.
 
 ### 2. Run Fun4All
 
@@ -148,24 +146,24 @@ The generator writes `track_list/` and `seed_list/`. The data submission script 
 | Reconstructed tracks and seeds | [Fun4All_LF_jet.C](macro/Fun4All_LF_jet.C) | [runHFreco.sh](macro/runHFreco.sh) |
 | Seeds | [Fun4All_LF_jet_seed.C](macro/Fun4All_LF_jet_seed.C) | [runHFreco_seed.sh](macro/runHFreco_seed.sh) |
 
-Both paths use [KFParticle_selections.C](macro/KFParticle_selections.C). For a local test, load `new` and the matching `MYINSTALL` as in the build section. This example processes ten events with CaloFitting and no initial skip. Check the example run, input lists, jet energy scale file and output path first.
+Both paths use [KFParticle_selections.C](macro/KFParticle_selections.C). For an ana591 test, load `ana.591` and the matching `MYINSTALL` as in the build section. This example processes ten events with CaloFitting and no initial skip. Check the example run, input lists, jet energy scale file and output path first.
 
 ```bash
 (
   cd "$LFJET_ROOT/macro" || exit 1
-  pair=79516/run3pp-00079516-calo-00000.list
-  trk="$LIST_BASE/track_list/$pair"
-  seed="$LIST_BASE/seed_list/$pair"
+  pair=79510/run3pp-00079510-calo-00000-00000.list
+  trk="$LIST_BASE/track_list_run3pp_ana591/$pair"
+  seed="$LIST_BASE/seed_list_run3pp_ana591/$pair"
   test -s "$trk" && test -s "$seed" || exit 1
-  dest=$(mktemp -d "$LFJET_ROOT/analysis/out/reco_79516.XXXXXX") || exit 1
+  dest=$(mktemp -d "$LFJET_ROOT/analysis/out/reco_79510.XXXXXX") || exit 1
   python3 "$LFJET_GUARD" --timeout 1800 -- root.exe -l -b -q \
-    "Fun4All_LF_jet.C(10,\"$trk\",\"$seed\",\"$dest/\",false,true,0)"
+    "Fun4All_LF_jet.C(10,\"$trk\",\"$seed\",\"$dest/\",false,true,true,0)"
 )
 ```
 
 The batch workers require `_CONDOR_SCRATCH_DIR`. Check `Initialdir`, `OutDir` and the calorimeter options in [myCondor.job](myCondor.job) and [myCondor_seed.job](myCondor_seed.job). Verify that `workarea/LFJet` resolves to the intended checkout.
 
-**The next commands submit real jobs. Choose one.** The standard script defaults to run3oo, so specify run3pp explicitly for p+p data.
+**The next commands submit real jobs. Choose one.** The paired script defaults to run3pp. Pass a run number as the second argument to process just that run.
 
 ```bash
 python3 "$LFJET_GUARD" --timeout 900 -- bash submitCondorJobs.sh run3pp
@@ -223,7 +221,7 @@ C29="$LFJET_ROOT/MC/pp_sim_run29_condor"
 
 # Show available arguments.
 python3 -B "$C28/submit_run28.py" --help
-python3 -B "$C29/prepare_inputs.py" --help
+python3 -B "$C29/submit_run29.py" --help
 
 # These previews require valid lists, installed libraries and HTCondor.
 python3 "$LFJET_GUARD" --timeout 300 -- python3 -B "$C28/submit_run28.py" Jet5GeV --first 0 --count 5000 --dry-run
@@ -232,11 +230,11 @@ python3 "$LFJET_GUARD" --timeout 300 -- python3 -B "$C29/submit_run29.py" MB --f
 
 The first preview selects segments 000000–004999 of Jet5GeV. Removing `--dry-run` from the Run 28 command submits jobs. The Run 29 `submit_run29.py` command only supports previews.
 
-For a new Run 29 campaign, [create_lists.py](MC/pp_sim_run29_condor/create_lists.py) can build the six lists and per-batch tables from central storage. If you already have verified lists, use the commands below to generate input tables. Preparation writes files. Resolve any conflicts with existing tables before proceeding.
+Prepare the six input streams and per-batch tables in a fresh campaign directory. Verify the [host assignments](MC/pp_sim_run29_condor/nodes.tsv), input hashes and [campaign settings](MC/pp_sim_run29_condor/RUN29.md) before previewing the assigned batch.
 
 ```bash
 mkdir -p "$C29"/{inputs,monitor,receipts,logs}
-python3 "$LFJET_GUARD" --timeout 600 -- python3 -B "$C29/prepare_inputs.py" MB Jet10GeV Jet12GeV Jet20GeV
+python3 "$LFJET_GUARD" --timeout 360 -- python3 -B "$C29/campaign.py" preview
 python3 "$LFJET_GUARD" --timeout 180 -- python3 -B "$C29/campaign.py" status
 ```
 
@@ -260,18 +258,16 @@ The merge step requires a `merge/run29_merge` binary built for the campaign. The
 ```bash
 # Launch reconstruction for the batch assigned to this host.
 python3 "$LFJET_GUARD" --timeout 900 -- python3 -B "$C29/campaign.py" launch
-
-# Advance merging only after all segments are ready and reconstruction has left the queue.
-python3 "$LFJET_GUARD" --timeout 900 -- python3 -B "$C29/pipeline.py" advance
 ```
 
-Use `pipeline.py status` to check progress. The current [pipeline](MC/pp_sim_run29_condor/pipeline.py) checks `wave1_20000` before `full_40000`. The full snapshot already includes the first wave. Do not sum them. Check the ordered segment index, output files and validation markers before matching.
+Use the [Run 29 merge and match template](MC/pp_sim_run29_condor/next_submit/README.md) after checking that the reconstruction receipts and all segment outputs agree. Generate the local `items.tsv` in the submission directory with one sample and starting segment per line, separated by a space. Use MB, Jet10GeV, Jet12GeV and Jet20GeV, each with starts from 0 through 9750 in steps of 250. Build the matching executable from the campaign's frozen source and check its digest before submission. The production binaries, data lists and working snapshots are site-local.
 
-[channels.txt](MC/pp_sim_run29_condor/merge/channels.txt) defines seven output channels.
+[channels.txt](MC/pp_sim_run29_condor/merge/channels.txt) defines eight output channels.
 
 | Channel | Contents |
 |---|---|
 | `jet_reco` | Event information and reconstructed jets |
+| `vertex_qa` | Vertex selection diagnostics |
 | `mctruth` | `truth_jet`, `truth_v0`, `hepmc_v0` and `decay_finder` |
 | `mc_track_match` | `TrackTruthMatches` links between selected truth daughters and reconstructed tracks |
 | `pipi_reco`, `ppi_reco` | Opposite-sign K⁰ₛ, Λ and Λ̄ candidates |
@@ -297,7 +293,7 @@ Calculate exposure from the complete segments in the analysis. The weight per ev
 
 - **Efficiency** counts each eligible truth parent at most once. Matching requires two distinct tracks with the correct charges and daughter mass hypotheses. Each association must have weight greater than 15 by default.
 - **Purity** counts reconstructed candidates. The denominator includes all selected opposite-sign candidates. The numerator requires both tracks to match daughters of the same fiducial truth parent. Migration, secondary production and duplicate candidates can make this count differ from the efficiency numerator.
-- **Count definitions vary by analysis version.** In `run29_z10`, `K` requires both truth daughters inside acceptance and `F` also includes successful decays with a daughter outside acceptance. The later [purity study](analysis/purity/review.cc) uses `K` for all successfully reconstructed primary parents, `M/T` for tracking and `K/T` for total efficiency. It checks `A/T` separately. Always identify the code version and denominator when quoting an efficiency.
+- **Count definitions vary by analysis version.** In the retired `run29_z10` version, `K` requires both truth daughters inside acceptance and `F` also includes successful decays with a daughter outside acceptance. The later [purity study](analysis/purity/review.cc) uses `K` for all successfully reconstructed primary parents, `M/T` for tracking and `K/T` for total efficiency. It checks `A/T` separately. Always identify the code version and denominator when quoting an efficiency.
 - **Feed-down and closure.** Use Geant4 and HepMC ancestry to identify primary and Ξ sources. A combined correction that includes Ξ already accounts for that contribution. Check matched counts, fitted yields, migration and effective statistics independently on validation samples.
 
 ### Run the workflows
@@ -308,17 +304,17 @@ bash analysis/mc/workflow.sh help
 # Use a fresh output path with matching Run 28 inputs.
 bash analysis/mc/workflow.sh from-match out/run28_from_match_review
 
-# The historical Run 29 z10 workflow requires a compatible exposure index and tools.
-bash analysis/run29_z10/run29.sh plan full_40000
-bash analysis/run29_z10/run29.sh check full_40000
+# The Run 29 workflow requires a compatible exposure index and tools.
+bash analysis/run29/run29.sh plan full_40000
+bash analysis/run29/run29.sh check full_40000
 ```
 
 For Run 29, `plan` previews jobs and `check` inspects progress. The controller reads exposure records and checksums from `analysis/out/MC/run29_leading/full/`. Each matching job processes 500 segments.
 
-Only after verifying the production digest, merged inputs, analysis binaries and data selection, use `bash analysis/run29_z10/run29.sh advance full_40000` on `sphnxuser06` to dispatch missing matching, analysis and data correction jobs. **This command can submit to the live queue.**
+Only after verifying the production digest, merged inputs, analysis binaries and data selection, use `bash analysis/run29/run29.sh advance full_40000` on `sphnxuser06` to dispatch missing matching, analysis and data correction jobs. **This command can submit to the live queue.**
 
 - [Run 28 offline workflow](analysis/mc/README.md) and [match tree guide](analysis/matching/README_MC.md)
-- [Earlier Run 29 workflow](analysis/run29/README.md) and [z10 controller](analysis/run29_z10/control.py)
+- [Run 29 production](MC/pp_sim_run29_condor/RUN29.md) and [analysis controller](analysis/run29/control.py)
 - [Track-pair diagnostics](analysis/tracking_efficiency/README.md) and [PPG-16 comparison](analysis/tracking_efficiency/ppg16_comparison/README.md)
 
 ### Output locations and reproducibility

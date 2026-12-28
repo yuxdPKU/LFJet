@@ -114,7 +114,7 @@ def main():
             cmd.extend(["-dry-run", str(Path(tmp) / "preview.ads")])
         else:
             cmd.append("-terse")
-        description = PROJECT / "myCondor_run29.job"
+        description = CONTROL / "run29.job"
         if args.output_base is not None:
             # Expand the selected path in a private job description. The original
             # job file sets outputBase explicitly and overrides a submit macro.

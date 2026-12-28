@@ -108,7 +108,7 @@ Use even segments for training and odd segments for validation. Normalize each s
 | `mass.csv`, `closure.csv`, `fit_closure.csv` | Weighted OS spectra, matched-count closure and independent mass-fit closure. |
 | `provenance.json` | Manifest, executable hash, thresholds and configuration. |
 
-After validation, use `bash mc/workflow.sh apply out/run28_mc --br-ks "$BR_KS" --br-lambda "$BR_LAMBDA" --jet-group all` to read the existing data fits. Set the charged-channel branching fractions to the values approved for the analysis. The default fit directory is `out/merged_all_20261208/run3pp/calofitting/fit/R04`. Set `LFJET_FITS` to use another directory with identical cuts. The output is `corrected_data.csv`. Uncertainties currently include independent fit statistics only. They omit finite MC statistics, correlations across cones and systematic effects.
+Use the current Run 29 workflow described below for data corrections. Set LFJET_DATA_VERSION to a version under out/data with a verified, compatible fit publication.
 
 ## Mass spectrum test
 
@@ -122,9 +122,9 @@ The K⁰ₛ test spectrum has 200 mass bins over 0.4–0.6 GeV/c². A Gaussian w
 
 ## Frozen Run 28 sample and data products
 
-From `analysis/`, `bash mc/workflow.sh apply final_20261215` recalculates data corrections in a temporary directory and compares them with the published tables. It neither queues jobs nor replaces existing results. The data inputs are `R04` and `inclusive/BC0` under `out/merged_all_20261208/run3pp/calofitting/fit`. Corrected data are under `corrected/R04/final_20261215/` in that dataset.
+The active correction entry point is `bash mc/workflow.sh apply full_40000`. Run 29 tables are under `out/MC/run29/full_40000/eta07_z10/`. The input data must pass the Run 29 selection and publication checks.
 
-The frozen `out/MC/final_20261215/eta11/` snapshot covers 60,000 segments, including 20,000 MB segments and 10,000 for each of four jet samples. Jet8 remains an independent check. Normalize the other four samples by their preselection exposures. Independent reconstruction checks in `out/MC/run28_controls/` never enter the nominal numerator or denominator.
+Run 28 checks require an explicit compatible `LFJET_RUN28_SNAPSHOT` directory. Keep Run 28 and Run 29 inputs separate.
 
 This historical merge used the original production code. The analysis required |ηjet| < 1.1 and |η(V⁰)| < 1.1 and retained the perpendicular-cone overlap veto. Both truth daughters needed |η| < 1.1 to enter A. M required two distinct tracks, each with more than 15 contributing clusters. F included matched candidates whose truth daughters fell outside acceptance. Data used T/(R+X) in each bin without another F/T factor. Complete segment coverage does not guarantee fit closure. Empty spectra and bins with low effective statistics retain diagnostic flags.
 

@@ -3,7 +3,7 @@ import os,sys,time,json,shutil,tempfile,hashlib,subprocess as sp,base64,zlib,csv
 a=P('/sphenix/user/xyu3/LFJet/analysis')
 p=P(__file__).resolve().parent
 d=a/'out/MC/run28_controls'/sys.argv[1]
-source=a/'out/MC/final_20261215/eta11/source'
+source=P(os.environ['LFJET_RUN28_SNAPSHOT'])/'source'
 sys.path.insert(0,str(p.parent))
 from run28_inputs import BASE, frozen_reader_input
 complete=[]; payloads=[]

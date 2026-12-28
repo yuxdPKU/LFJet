@@ -1,3 +1,4 @@
+#include "../../style/MC29Style.h"
 // Plot weighted Run 29 truth spectra and the conditional V0 corrections.
 #include "../include/lfjet_csv.h"
 
@@ -36,11 +37,11 @@ const std::map<std::string, std::string> sample_colors{
 const std::array<std::tuple<std::string, std::string, const char *>, 3> species_labels{{
     {"Kshort", "K_{S}^{0}", "#007a85"}, {"Lambda", "#Lambda", "#c14132"}, {"LambdaBar", "#bar{#Lambda}", "#5248a1"}}};
 const std::array<std::pair<std::string, const char *>, 4> metrics{{
-    {"acceptance", "Geometric acceptance A/T"}, {"efficiency", "Total efficiency F/T"},
+    {"acceptance", "A/T (mother |#eta| < 1.1)"}, {"efficiency", "Total efficiency F/T"},
     {"xi_fraction", "#Xi fraction of R + #Xi"}, {"correction", "Correction T / (R + #Xi)"}}};
 const std::map<std::string, std::string> jet_labels{
-    {"pt5_inf", "jet p_{T} > 5 GeV/c"}, {"pt5_10", "5 < jet p_{T} #leq 10 GeV/c"},
-    {"pt10_inf", "jet p_{T} > 10 GeV/c"}};
+    {"pt5_inf", "jet p_{T} > 5 GeV"}, {"pt5_10", "5 < jet p_{T} #leq 10 GeV"},
+    {"pt10_inf", "jet p_{T} > 10 GeV"}};
 
 struct Sample
 {
@@ -83,7 +84,7 @@ Spectra read_spectra(const Path &input_dir)
       throw std::runtime_error("Invalid event weight for " + name);
     if (nominal && (!(std::isfinite(low) && low >= 0 && std::floor(low) == low && high > low) ||
                     !(high == std::numeric_limits<double>::infinity() || (std::isfinite(high) && std::floor(high) == high))))
-      throw std::runtime_error(name + " has a stitching boundary outside the 1 GeV/c bin grid");
+      throw std::runtime_error(name + " has a stitching boundary outside the 1 GeV bin grid");
     if (!spectra.samples.emplace(name, Sample{weight, low, high, nominal, {}}).second)
       throw std::runtime_error("Duplicate all-fold weight for " + name);
     spectra.order.push_back(name);
@@ -143,10 +144,11 @@ void caption(double x, double y, const std::string &text, double size, int color
 TPad &add_panels(TCanvas &canvas, unsigned columns, unsigned rows, const std::string &heading, const std::string &note)
 {
   canvas.cd();
-  caption(0.06, 0.955, heading, 0.031);
+  lfmcplot::mark(.041,.963,.028);
+  lfmcplot::label(.952,.935,heading,.025,32);
   caption(0.06, 0.025, note, 0.022, kGray + 2);
   const auto name = std::string(canvas.GetName()) + "_panels";
-  auto *panels = new TPad(name.c_str(), "", 0.01, 0.058, 0.99, 0.93);
+  auto *panels = new TPad(name.c_str(), "", 0.01, 0.058, 0.99, 0.881);
   panels->SetBit(TObject::kCanDelete);
   panels->Draw();
   panels->Divide(columns, rows, 0.007, 0.012);
@@ -204,6 +206,7 @@ void save_png(TCanvas &canvas, const Path &output)
   const auto draft = output.parent_path() / (output.stem().string() + "-" + uuid.AsString() + ".png");
   try
   {
+    lfmcplot::finish(canvas);
     canvas.SaveAs(draft.c_str());
     if (!std::filesystem::is_regular_file(draft) || std::filesystem::file_size(draft) == 0)
       throw std::runtime_error("Could not write plot " + output.string());
@@ -231,7 +234,7 @@ void plot_spectra_panel(TVirtualPad &pad, const SpectralSeries &series, const st
       }
   pad.SetLogy(maximum > 0);
   axes(pad, 0, maximum > 0 ? minimum / 3 : 0, xmax, maximum > 0 ? maximum * 5 : 1,
-       "Leading R=0.4 truth jet p_{T} (GeV/c)", "Weighted cross section (pb per bin)");
+       "Leading R=0.4 truth jet p_{T} [GeV]", "Weighted cross section (pb per bin)");
   caption(0.19, 0.93, heading, 0.042);
   if (maximum <= 0)
   {
@@ -275,7 +278,7 @@ void plot_spectra(const Spectra &spectra, const std::string &heading, const Path
   }
   TCanvas canvas("lead_truth_jet", "", 1230, 585);
   auto &panels = add_panels(canvas, 2, 1, heading,
-      "1 GeV/c bins    |    Bars: #sqrt{#Sigma w^{2}}    |    0 bin includes events without a truth jet    |    Overflow at 100 GeV/c excluded");
+      "1 GeV bins    |    Bars: #sqrt{#Sigma w^{2}}    |    0 bin includes events without a truth jet    |    Overflow at 100 GeV excluded");
   plot_spectra_panel(*panels.cd(1), inputs,
                      "Individual samples before stitching", xmax);
   plot_spectra_panel(*panels.cd(2), {{"Sliced total", &spectra.stitched}}, "Sum in configured nominal truth slices", xmax);
@@ -315,7 +318,7 @@ void plot_corrections(const CorrectionPoints &points, const std::vector<std::str
 {
   TCanvas canvas(output.stem().c_str(), "", 1200, 900);
   auto &panels = add_panels(canvas, 2, 2, heading,
-      "Conditional on recorded target decays    |    Bars show p_{T} bin widths    |    MC uncertainties and JC/PC correlations are not shown");
+      "No daughter #eta cut   |   Bars show p_{T} bin widths   |   MC uncertainties and JC/PC correlations are not shown");
   constexpr std::array<int, 3> filled{20, 21, 22}, open{24, 25, 26};
   for (std::size_t panel = 0; panel < metrics.size(); ++panel)
   {
@@ -326,7 +329,7 @@ void plot_corrections(const CorrectionPoints &points, const std::vector<std::str
       if (std::get<0>(key) == metric)
         for (const auto &point : series)
           maximum = std::max(maximum, point.y);
-    axes(pad, low, 0, high, std::max(1.1, maximum * 1.35), "V^{0} p_{T} (GeV/c)", title);
+    axes(pad, low, 0, high, std::max(1.1, maximum * 1.35), "V^{0} p_{T} [GeV]", title);
     auto *legend = new TLegend(0.57, 0.68, 0.93, 0.90);
     legend->SetNColumns(regions.size());
     legend->SetBorderSize(0);
@@ -370,6 +373,7 @@ struct BatchPlots
 void plot_mc(const char *input_dir, const char *output_dir, const char *jet_group = "pt5_inf")
 {
   using namespace lfmc_plot;
+  lfmcplot::init();
   if (!input_dir || !output_dir || !jet_group || !*input_dir || !*output_dir)
     throw std::runtime_error("Missing plot_mc input or output directory");
   const std::string jet(jet_group);

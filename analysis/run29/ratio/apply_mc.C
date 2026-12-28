@@ -134,7 +134,7 @@ Row read_metadata(TFile &file)
 {
   Row input;
   for (const auto *key : {"input_runs", "jet_radius", "jet_selection", "region_selection",
-                         "control_region", "signal_yield_range"})
+                         "control_region", "signal_yield_range", "pv_selection"})
   {
     const auto *entry = file.Get<TNamed>(key);
     if (!entry || std::string(entry->GetTitle()).find_first_not_of(" \r\n\t") == std::string::npos)
@@ -152,7 +152,9 @@ Row read_metadata(TFile &file)
       lfmc::as_double(input.at("pc_radius")) != 0.4 ||
       std::abs(lfmc::as_double(input.at("ue_area_scale")) - pc_scale) > 1e-12)
     throw std::runtime_error(std::string(file.GetName()) + " must use R04 jets and two equal-area perpendicular cones");
-  if (input.at("region_selection").find("abs(eta_jet)<=0.7")==std::string::npos ||
+  if (input.at("pv_selection")!="abs(primary_vertex_z)<=10" ||
+      input.at("region_selection").find("abs(primary_vertex_z)<=10")==std::string::npos ||
+      input.at("region_selection").find("abs(eta_jet)<=0.7")==std::string::npos ||
       input.at("region_selection").find("abs(eta_V0)<1.1")==std::string::npos)
     throw std::runtime_error("Fit does not satisfy the nominal jet and V0 fiducial definition");
   if (input.at("signal_yield_range") != "full_fit_range")

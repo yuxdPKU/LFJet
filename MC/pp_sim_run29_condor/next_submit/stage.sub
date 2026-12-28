@@ -1,0 +1,24 @@
+universe = vanilla
+initialdir = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit
+executable = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/merge/stage.sh
+arguments = $(sample) $(phase)
+request_cpus = 1
+request_memory = 4000MB
+request_disk = 1500MB
+should_transfer_files = NO
+getenv = False
+environment = "USER=xyu3 LOGNAME=xyu3 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1"
+retry_request_memory_increase = RequestMemory + 1024
+retry_request_memory_max = 14000MB
+memory_eviction = ifThenElse(isUndefined(ON_EVICT_CHECK_RequestMemory_REQUIREMENTS), ((VacateReasonCode =?= 21 && VacateReasonSubCode =?= 102) || (VacateReasonCode =?= 34)), ON_EVICT_CHECK_RequestMemory_REQUIREMENTS)
+periodic_hold = (JobStatus == 2 && JobCurrentStartDate > 0 && time()-JobCurrentStartDate > 31000) || (NumJobStarts >= 1 && JobStatus == 1 && !($(memory_eviction)))
+on_exit_hold = ExitBySignal || ExitCode != 0
+notification = Never
+output = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit/logs/stage-$(sample)-$(phase)-$(Cluster).$(Process).out
+error = /sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor/next_submit/logs/stage-$(sample)-$(phase)-$(Cluster).$(Process).err
+log = /tmp/xyu3-run29-stage-$(Cluster).$(Process).log
++LFJetCampaign = "LFJet-prepare-run29-svtx"
++LFJetCode = "59b481c90777ad4b75a680e6dfab63302df2a165a4e44ab2d29c5e4ad7c4065d"
++LFJetSample = "$(sample)"
++LFJetPhase = "$(phase)"
+queue 1

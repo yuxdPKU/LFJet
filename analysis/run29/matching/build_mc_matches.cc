@@ -1,4 +1,5 @@
 #include "../mc/campaign.h"
+#include "../geometric_acceptance/mother_counts.h"
 #include "../mc/manifest.h"
 #include <TUUID.h>
 #include <algorithm>
@@ -21,7 +22,7 @@ string pad(int i) { return std::to_string(1000000+i).substr(1); }
 fs::path sample_folder(const fs::path &base,const string &sample,const char *stage,const string &snapshot)
 {
   const auto path=base/sample/stage;
-  return snapshot.empty() ? path : path/(snapshot+(std::string(stage)=="match" ? "_eta07" : ""));
+  return snapshot.empty() ? path : path/(snapshot+(std::string(stage)=="match" ? "_eta07_z10" : ""));
 }
 
 std::vector<int> segment_ids(const fs::path &base,const string &sample,const string &snapshot,int planned)
@@ -187,7 +188,8 @@ void scan_matches(const fs::path &base,const ScanOptions &o,bool partial,const s
   const auto samples=read_samples(config_text);
   Raw raw;
   std::map<Exposure,long long> totals;
-  std::ostringstream sources;
+  std::ostringstream sources, audit;
+  audit<<"sample,region,species,axis,bin,T,T2,A,fold,eta_low,eta_high\n";
   std::size_t segments=0;
   struct SampleMatches
   {
@@ -210,8 +212,11 @@ void scan_matches(const fs::path &base,const ScanOptions &o,bool partial,const s
   for (const auto &[sample,input]:matches)
   {
     const auto &[ids,blocks]=input;
+    const auto truth_path=sample_folder(base,sample,"merge",snapshot)/"all_mctruth_29.root";
     const auto &s=samples.at(sample);
     const Cuts cuts{s.lo,s.hi,s.raw_cap,o.weight,o.daughter_pt};
+    MotherCounts generated(truth_path.string(),sample,s.lo,s.hi);
+    sources<<truth_path.string()<<'\t'<<fs::file_size(truth_path)<<'\t'<<fs::last_write_time(truth_path).time_since_epoch().count()<<'\n';
     if (!snapshot.empty())
     {
       sources<<snapshot<<'\t'<<sample;
@@ -224,15 +229,21 @@ void scan_matches(const fs::path &base,const ScanOptions &o,bool partial,const s
       for (int position=b.begin;position<b.end;++position)
         totals[{sample,ids[position]%2?"test":"train"}]+=exposure;
       visit_block(b,ids,sample,o.weight,[&](const auto &e,const auto &v,const auto &os) {
-        analyze_match(raw[{sample,e.segment%2?"test":"train"}],e,v,os,cuts);
+        auto &counts=raw[{sample,e.segment%2?"test":"train"}];
+        generated.consume(e,counts,cuts);
+        analyze_match(counts,e,v,os,cuts);
       });
     }
+    generated.finish(audit);
   }
   fs::create_directories(o.work);
   if ((snapshot=="full_40000" && (segments!=40000 || partial)) ||
       (snapshot=="wave1_20000" && (segments!=20000 || partial)))
     throw std::runtime_error("Wrong exposure for this Run 29 snapshot");
   publish_counts(o,raw,totals,segments,config_text,sources.str(),true,partial || (snapshot!="wave1_20000" && snapshot!="full_40000"));
+  std::ofstream check(o.work/"tables"/"mother_eta_counts.csv");
+  check.exceptions(std::ios::failbit|std::ios::badbit);
+  check<<audit.str();
 }
 }
 

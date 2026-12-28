@@ -11,6 +11,7 @@
 #include <TTree.h>
 #include <TTreeReader.h>
 #include <TTreeReaderValue.h>
+#include <TTreeReaderArray.h>
 
 #include <algorithm>
 #include <cmath>
@@ -340,6 +341,8 @@ void read_mothers(TTree& tree, std::map<int, Event>& events, int segment, const 
   auto py = branch<Double_t>(reader, "g4_mother_py");
   auto pz = branch<Double_t>(reader, "g4_mother_pz");
   auto e = branch<Double_t>(reader, "g4_mother_e");
+  require_branch(tree, "g4_production_vertex_xyz");
+  TTreeReaderArray<Double_t> xyz(reader, "g4_production_vertex_xyz");
   auto target = branch<Bool_t>(reader, "g4_target_decay");
   auto daughter_ids = branch<std::vector<int>>(reader, "g4_daughter_ids");
   auto daughter_pdgs = branch<std::vector<int>>(reader, "g4_daughter_pdgs");
@@ -376,6 +379,8 @@ void read_mothers(TTree& tree, std::map<int, Event>& events, int segment, const 
     }
     Mother mother{mother_id, value(pdg), value(parent_id), value(parent_pdg), value(primary_id), value(xi),
                   value(px), value(py), value(pz), value(e), {}};
+    if (xyz.GetSize()!=3) throw std::runtime_error("Invalid G4 mother production vertex");
+    mother.production_z = xyz[2];
     for (unsigned i = 0; i < 2; ++i)
     {
       mother.d[i] = {value(daughter_ids)[i], value(daughter_pdgs)[i],
@@ -531,6 +536,7 @@ void read_candidates(TTree& tree, std::map<int, Event>& events, int segment, boo
   auto eta = branch<Float_t>(reader, mother + "pseudorapidity");
   auto phi = branch<Float_t>(reader, mother + "phi");
   auto mass = branch<Float_t>(reader, mother + "mass");
+  auto primary_z = branch<Float_t>(reader, "primary_vertex_z");
   std::optional<TTreeReaderValue<Int_t>> seg;
   if (range)
   {
@@ -566,7 +572,7 @@ void read_candidates(TTree& tree, std::map<int, Event>& events, int segment, boo
         candidate_pdg, {static_cast<unsigned>(value(id1)), static_cast<unsigned>(value(id2))},
         {pdg_first, pdg_second}, value(bc1) == 0 && value(bc2) == 0,
         value(mvtx1) >= 1 && value(intt1) >= 1 && value(mvtx2) >= 1 && value(intt2) >= 1,
-        value(pt), value(eta), value(phi), value(mass)});
+        value(pt), value(eta), value(phi), value(mass), value(primary_z)});
   }
   scope.check_complete();
 }

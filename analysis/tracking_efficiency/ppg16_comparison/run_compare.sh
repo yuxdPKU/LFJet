@@ -10,7 +10,7 @@ source /opt/sphenix/core/bin/setup_local.sh /sphenix/u/xyu3/install >/dev/null
 set -u
 ulimit -c 0
 src=$a/tracking_efficiency/ppg16_comparison
-snap=$a/out/MC/final_20261215/eta11
+snap=${LFJET_RUN28_SNAPSHOT:?Set an explicit Run 28 eta11 directory for this historical check}
 base=/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run28/MB/merge/final_20261215
 out=$a/out/MC/run28_controls/ppg16_comparison_20261216
 mkdir -p "$out"

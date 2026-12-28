@@ -10,9 +10,17 @@ exec python3 -B - "$analysis" "$@" <<'PY'
 import argparse, csv, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 analysis=Path(sys.argv[1])
-data=analysis/'out/merged_all_20261208/run3pp/calofitting'
-p=argparse.ArgumentParser(prog='reapply.sh',description='Apply frozen eta07 factors to Run 3 pp R04 data fits. Existing destinations are compared in place.')
-p.add_argument('snapshot',help='wave1_20000|full_40000, or path to its eta07 directory')
+# Match the published fit selection before applying any Run 29 factors.
+version = os.environ.get('LFJET_DATA_VERSION')
+if not version:
+    version = 'run3pp_ana591_final_20261221' if (analysis/'out/data/run3pp_ana591_final_20261221/run3pp/calofitting/fit/eta07_published.json').is_file() else 'run3pp_ana591_preliminary_20261221'
+if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', version):
+    raise ValueError('Invalid LFJET_DATA_VERSION')
+data=analysis/'out/data'/version/'run3pp'
+if not (data/'fit').is_dir() and (data/'calofitting/fit').is_dir():
+    data=data/'calofitting'  # Read older published versions in place.
+p=argparse.ArgumentParser(prog='reapply.sh',description='Apply frozen eta07_z10 factors to Run 3 pp R04 data fits. Existing destinations are compared in place.')
+p.add_argument('snapshot',help='full_40000, or the current analysis directory')
 p.add_argument('--dest',type=Path,help='separate output directory for independent review')
 p.add_argument('--fits',type=Path,default=data/'fit/R04',help='R04 root files and Kshort_PC, Lambda_PC')
 p.add_argument('--inclusive',type=Path,default=data/'fit/inclusive/BC0',help='BC0 Kshort_Inclusive and Lambda_Inclusive')
@@ -24,15 +32,15 @@ args=p.parse_args(sys.argv[2:])
 if args.br_ks != .692 or args.br_lambda != .641:
     p.error('Run 29 final calculations require BR(Kshort)=0.692 and BR(Lambda)=0.641')
 given=Path(args.snapshot)
-tag=given.parent.name if given.name=='eta07' else given.name
-if not re.fullmatch('wave1_20000|full_40000',tag):
+tag=given.parent.name if given.name=='eta07_z10_20261226_59b481c9' else given.name
+if not re.fullmatch('full_40000',tag):
     p.error('Invalid Run 29 snapshot')
-mc=analysis/'out/MC/run29'/tag/'eta07'
+mc=analysis/'out/MC/run29'/tag/'eta07_z10_20261226_59b481c9'
 if str(given)!=tag and given.resolve() not in (mc.resolve(),mc.parent.resolve()):
     p.error('Unexpected snapshot directory')
 fit=args.fits.absolute()
 inc=args.inclusive.absolute()
-target=(args.dest or data/'corrected/R04'/('run29_'+tag+'_eta07')).absolute()
+target=(args.dest or data/'corrected/R04'/('run29_'+tag+'_eta07_z10_59b481c9')).absolute()
 if target.is_symlink() or (target.exists() and not target.is_dir()):
     p.error('Unsafe output destination')
 for source in [analysis/'out/MC',data/'fit',data/'matching',data/'ratio',data/'plot',fit,inc]:
@@ -77,6 +85,15 @@ def inputs():
     return {str(f):sha(required(f)) for f in files}
 required(mc/'analysis_complete_utc.txt')
 checksums=inputs()
+provenance=json.loads(required(mc/'tables/provenance.json').read_text())
+if 'eta07_z10' not in provenance['selection'] or provenance['input_events']!=40000000 or provenance['segments']!=40000:
+    raise RuntimeError('Incomplete or wrong full Run 29 correction inputs')
+marker=json.loads(required(data/'fit/eta07_published.json').read_text())
+if marker.get('variant')!='eta07_z10' or marker.get('pv_abs_max_cm')!=10 or marker.get('pv_branch')!='primary_vertex_z':
+    raise RuntimeError('Wrong PV data selection')
+for f,expected in marker['sha256'].items():
+    if checksums.get(str(data/'fit'/f))!=expected:
+        raise RuntimeError('Changed fit file '+f)
 started=stamp()
 target.parent.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='.reapply-'+tag+'-',dir=target.parent) as scratch:
@@ -129,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix='.reapply-'+tag+'-',dir=target.parent) a
     meta=dict(dataset='run3pp/calofitting',runs=50,radius=.4,mc_snapshot=tag,mc_tables=str(mc/'tables'),
               mc_factors_sha256=checksums[str(mc/'tables/factors.csv')],matched_summary_inputs=str(fit),inclusive_inputs=str(inc),
               reference='highest pT eligible jet with pT > 5 GeV/c, then |eta| <= 0.7, both PC overlap vetoes',
-              V0_abs_eta_max_exclusive=1.1,data_fits_version='eta07 full R04',
+              V0_abs_eta_max_exclusive=1.1,truth_production_z_max_cm=10,reco_primary_vertex_z_max_cm=10,data_fits_version='eta07_z10 full R04',
               closure='Unvalidated diagnostic estimates',uncertainties='Independent signal fit errors only',
               started_utc=started,complete_utc=stamp(),input_sha256=checksums)
     (out/'inputs.json').write_text(json.dumps(meta,indent=2)+'\n')

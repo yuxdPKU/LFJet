@@ -56,6 +56,24 @@ inline string index(const string &s, const string &r, const string &j, int b)
   return s + "," + r + "," + j + "," + std::to_string(b) + ",";
 }
 
+// Inclusive and outside-jet T must come from *all* stored truth mothers.
+// The compact matched_v0 tree alone omits unmatched mothers outside the window.
+// For JC and PC the selected cones already lie inside the mother eta window.
+inline void count_broad_truth(Counts &n,const MatchEvent &ev,const Mother &m,const Cuts &cuts)
+{
+  if (!(ev.lead_truth_pt>=cuts.lo && ev.lead_truth_pt<cuts.hi) ||
+      !in_vertex_window(m.production_z) || origin(m)!="Primary") return;
+  const int bin=lambda_ks_jet::v0_pt_bin(std::hypot(m.px,m.py));
+  if (bin<0) return;
+  const auto sp=species(m.pdg);
+  ++n["B,"+index(sp,"Inclusive","all",bin)+"T"];
+  ++n["E,pt,"+index(sp,"Inclusive","all",bin)+"T"];
+  if (ev.truth_ref && lambda_ks_jet::jet_pair(pseudorapidity(m.px,m.py,m.pz),
+        std::atan2(m.py,m.px),{ev.truth_jet_pt,ev.truth_jet_eta,ev.truth_jet_phi}).dr>0.4)
+    for (const auto &jet : {ev.truth_jet_pt>10.f ? "pt10_inf" : "pt5_10","pt5_inf"})
+      ++n["E,pt,"+index(sp,"OutsideJC",jet,bin)+"T"];
+}
+
 inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<MatchedV0> &mothers,
                           const std::vector<MatchedOS> &candidates,const Cuts &cuts)
 {
@@ -73,6 +91,7 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
   for (const auto &os:candidates)
   {
     if (!os.selected) continue;
+    if (!in_vertex_window(os.reco_pv_z)) throw std::runtime_error("Selected OS failed KFP PV z");
     const auto pos=assigned(ev.reco_ref,ev.reco_jet_pt,os.region,os.pt);
     const int mb=fit_mass_bin(os.pdg,os.mass);
     if (mb<0) throw std::runtime_error("Invalid selected mass bin");
@@ -85,17 +104,23 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
     const auto m=unpack(v);
     const auto name=species(m.pdg), source=origin(m);
     const double eta=pseudorapidity(m.px,m.py,m.pz);
-    const auto t=assigned(ev.truth_ref,ev.truth_jet_pt,v.truth_region,std::hypot(m.px,m.py));
+    // The truth window never vetoes reco yields. Truth outside may migrate in.
+    const bool fiducial=truth_fiducial(eta,v.truth_production_z);
+    if (v.selected && !in_vertex_window(v.reco_pv_z)) throw std::runtime_error("Selected V0 failed KFP PV z");
+    const auto t=fiducial ? assigned(ev.truth_ref,ev.truth_jet_pt,v.truth_region,std::hypot(m.px,m.py)) : Bin{};
     const auto r=v.selected ? assigned(ev.reco_ref,ev.reco_jet_pt,v.reco_region,v.reco_pt) : Bin{};
     // Exclusive cone/jet bins only. Track losses, reference changes and feed-in.
     if (t.valid() || r.valid())
       ++n["D,"+name+","+source+","+t.label()+","+(v.selected ? r.label() : "lost,none,-1")];
 
+    // Only the mother is eta-selected for A, Pair and F. The geometry of
+    // the jet and perpendicular cones implies the same cut for their T.
     const bool acc = accepted(m,cuts.daughter_pt);
+    if (v.selected && !v.pair) throw std::runtime_error("Selected V0 without a track pair");
     const auto count_truth = [&](const string &region,const string &jet,int bin) {
       const auto key = "B," + index(name,region,jet,bin);
       if (source != "Primary") { ++n[key+"T_"+source]; return; }
-      ++n[key+"T"];
+      if(region!="Inclusive") ++n[key+"T"];
       if (v.covered) ++n[key+"Covered"];
       if (v.pair) ++n[key+"Pair"];
       if (v.selected) ++n[key+"F"];
@@ -110,7 +135,6 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
            std::abs(v.reco_eta)<lambda_ks_jet::v0_eta_acceptance) : r.includes(region,jet,bin)))
         ++n[key+"Same"];
     };
-    const bool fiducial = std::isfinite(eta) && std::abs(eta)<lambda_ks_jet::v0_eta_acceptance;
     if (fiducial) t.visit(count_truth);
     if (t.pt >= 0 && fiducial)
       count_truth("Inclusive","all",t.pt);
@@ -124,7 +148,9 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
         for (int axis:{0,1}) {
           const auto k=string(axis?"E,eta,":"E,pt,")+index(name,region,jet,axis?eb:t.pt);
           if (source!="Primary") {++n[k+"T_"+source];continue;}
-          ++n[k+"T"];
+          // The signed-eta histogram covers only [-1.1,1.1]. Never clamp
+          // a generated out-of-window mother into its first or last bin.
+          if(axis || (region!="Inclusive" && region!="OutsideJC")) ++n[k+"T"];
           if (v.pair) ++n[k+"Pair"];
           if (v.selected) ++n[k+"F"];
           if (acc) {
@@ -146,7 +172,12 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
     }
     if (!v.selected) continue;
     const auto count_reco = [&](const string &region,const string &jet,int bin) {
-      ++n["B,"+index(name,region,jet,bin)+(source=="Primary" ? "R" : source)];
+      const auto k="B,"+index(name,region,jet,bin);
+      ++n[k+(source=="Primary" ? "R" : source)];
+      if (!in_vertex_window(v.truth_production_z)) {
+        if (source=="Primary") ++n[k+"R_z_feed_in"];
+        if (source=="XiCharged" || source=="XiNeutral") ++n[k+"Xi_z_feed_in"];
+      }
     };
     if (std::abs(v.reco_eta)<lambda_ks_jet::v0_eta_acceptance) r.visit(count_reco);
     if (r.pt >= 0 && std::abs(v.reco_eta)<lambda_ks_jet::v0_eta_acceptance)
@@ -157,6 +188,7 @@ inline void analyze_match(Counts &n,const MatchEvent &ev,const std::vector<Match
 inline void analyze(Counts &n,const Event &ev,const Cuts &cuts)
 {
   auto matched=match_event(ev,0,cuts.weight);
+  for(const auto &m:ev.mothers) count_broad_truth(n,matched.event,m,cuts);
   analyze_match(n,matched.event,matched.mothers,matched.candidates,cuts);
 }
 }

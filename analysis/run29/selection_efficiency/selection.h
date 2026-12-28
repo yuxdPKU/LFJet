@@ -18,7 +18,8 @@ inline int fit_mass_bin(int pdg,float mass)
 
 inline int mass_bin(const Candidate &c)
 {
-  if (!c.bc0 || !c.silicon || !std::isfinite(c.pt) || !(std::abs(c.eta)<lambda_ks_jet::v0_eta_acceptance) ||
+  // Reject on the candidate-specific reconstructed PV before resolving clones.
+  if (!in_vertex_window(c.primary_vertex_z) || !c.bc0 || !c.silicon || !std::isfinite(c.pt) || !(std::abs(c.eta)<lambda_ks_jet::v0_eta_acceptance) ||
       !std::isfinite(c.phi)) return -1;
   return fit_mass_bin(c.pdg,c.mass);
 }

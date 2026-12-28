@@ -1,6 +1,7 @@
 #ifndef LFMC_READER_H
 #define LFMC_READER_H
 
+#include "vertex_window.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -33,6 +34,7 @@ struct Mother
   double px, py, pz, e;
   Daughter d[2];
   bool xi_root = false;
+  double production_z = missing_z;
 };
 
 struct Candidate
@@ -42,6 +44,7 @@ struct Candidate
   int daughter_pdg[2];
   bool bc0, silicon;
   float pt, eta, phi, mass;
+  float primary_vertex_z = missing_z;
 };
 
 struct Event

@@ -58,8 +58,10 @@ struct Channel
     file(path.c_str(),"READ"),index(file,"LFJetSegments"),rows(file,name)
   {
     check_file(file);
-    require(get<TNamed>(file,"LFJetSample")->GetTitle()==sample &&
-            string(get<TNamed>(file,"LFJetCode")->GetTitle())==lfmc::expected_code,"Merged provenance mismatch");
+    if(get<TNamed>(file,"LFJetSample")->GetTitle()!=sample ||
+       string(get<TNamed>(file,"LFJetCode")->GetTitle())!=lfmc::expected_code)
+      throw std::runtime_error("Merged input provenance mismatch in "+path.string()+
+                               " (sample "+sample+", expected code "+lfmc::expected_code+")");
     index.field("segment",&id);index.field("events",&events);
     index.field(("first_"+string(name)).c_str(),&first);
     index.field(("count_"+string(name)).c_str(),&count);

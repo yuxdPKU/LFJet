@@ -145,8 +145,8 @@ std::string GetRunInfo(const std::string &filename)
 }
 
 void Fun4All_LF_jet(const int nEvents = 20,
-                const std::string trackInput = "/sphenix/u/xyu3/workarea/LFJet/track_list_run3pp/79510/run3pp-00079510-calo-00000-00000.list",
-                const std::string seedInput = "/sphenix/u/xyu3/workarea/LFJet/seed_list_run3pp/79510/run3pp-00079510-calo-00000-00000.list",
+                const std::string trackInput = "/sphenix/u/xyu3/workarea/LFJet/track_list_run3pp_ana591/79510/run3pp-00079510-calo-00000-00000.list",
+                const std::string seedInput = "/sphenix/u/xyu3/workarea/LFJet/seed_list_run3pp_ana591/79510/run3pp-00079510-calo-00000-00000.list",
                 const std::string outDir = "./",
                 const bool use_jetcalo = false,
                 const bool use_calofitting = true,

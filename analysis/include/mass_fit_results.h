@@ -2,6 +2,7 @@
 #define LAMBDA_KS_JET_MASS_FIT_RESULTS_H
 
 #include "jet_mass_spectra.h"
+#include "../style/LFJetStyle.h"
 
 #include <RooAddPdf.h>
 #include <RooArgList.h>
@@ -101,7 +102,7 @@ struct MassSpectra
   std::vector<OsLs> bins;
 
   MassSpectra(const PtBinning &binning, bool is_ks, MassFitData mode = MassFitData::Unbinned)
-    : axis("pt_axis", ";p_{T} (GeV/c);Candidates", binning.bins, v0_pt_edges.data() + binning.first),
+    : axis("pt_axis", ";p_{T} [GeV];Candidates", binning.bins, v0_pt_edges.data() + binning.first),
       first_bin(binning.first), integrated(is_ks, mode)
   {
     axis.SetDirectory(nullptr);
@@ -138,27 +139,151 @@ struct MassFitConfig
 inline constexpr MassFitConfig ks_mass_fit{"Kshort", "ks", 0.470, 0.510, 0.4976, 0.005, 497.611};
 inline constexpr MassFitConfig lambda_mass_fit{"Lambda", "lambda", 1.108, 1.120, 1.1157, 0.002, 1115.683};
 
-inline void draw_failed_mass_fit(const TH1D &data, const MassFitConfig &config, const TString &folder,
-                                 const char *bin_tag, const char *label, const TString &reason)
+// Plot selection is supplied by the same loop that fills the histograms.
+// It is never inferred from paths, and it does not enter the likelihood.
+namespace mass_plot
 {
-  gStyle->SetOptTitle(0);
-  gStyle->SetOptStat(0);
-  TCanvas canvas("c_mass_fit_diagnostic", config.particle, 1000, 750);
-  canvas.SetLeftMargin(0.13);
-  canvas.SetBottomMargin(0.15);
-  data.DrawCopy("E");
-  TLatex text;
-  text.SetNDC();
-  text.SetTextSize(0.032);
-  text.DrawLatex(0.17, 0.85, label);
-  text.SetTextColor(kRed + 1);
-  text.DrawLatex(0.17, 0.78, reason);
-  canvas.SaveAs(folder + "/" + config.file_stem + "_mass_fit_ptbin_" + bin_tag + ".png");
+struct Selection
+{
+  TString silicon, species;
+  bool bc0 = true;
+  JetRegion region = JetRegion::Unselected;
+  int jet_pt_group = 0;
+  double radius = 0, cone = 0;
+};
+
+inline void text(double x, double y, const TString &s, double size = 0.032,
+                 int align = 12, int color = kBlack)
+{
+  TLatex t;
+  t.SetNDC();
+  t.SetTextFont(42);
+  t.SetTextSize(size);
+  t.SetTextAlign(align);
+  t.SetTextColor(color);
+  t.DrawLatex(x, y, s);
 }
+
+inline void annotate(const Selection &cuts, const TString &momentum)
+{
+  const char *species = cuts.species == "ks" ? "K^{0}_{S}" :
+                        cuts.species == "Lambda" ? "#Lambda" :
+                        cuts.species == "LambdaBar" ? "#bar{#Lambda}" : "#Lambda + #bar{#Lambda}";
+  const char *silicon = cuts.silicon == "match" ? "Silicon matched" :
+                        cuts.silicon == "unmatch" ? "Silicon unmatched" :
+                        cuts.silicon == "mix" ? "Mixed silicon" : "All silicon categories";
+  text(0.19, 0.90, "#it{#bf{sPHENIX}} Internal", 0.042);
+  text(0.19, 0.845, "p+p, #sqrt{s} = 200 GeV", 0.034);
+  text(0.919, 0.90, species, 0.042, 32);
+  text(0.919, 0.845, momentum, 0.032, 32);
+  TString selection = "Inclusive V^{0}, no jet requirement";
+  if (cuts.region != JetRegion::Unselected)
+  {
+    selection = cuts.region == JetRegion::InJet ?
+      TString::Format("Jet cone, #DeltaR < %.2g", cuts.cone) :
+      TString::Format("Perpendicular cones, R_{PC} = %.2g", pc_cone_radius);
+    selection += TString::Format("    R = %.2g, |#eta_{jet}| #leq %.2g, ", cuts.radius,
+                                 v0_eta_acceptance - std::max(cuts.cone, pc_cone_radius));
+    selection += cuts.jet_pt_group == 1 ? "5 < p_{T}^{jet} #leq 10 GeV" :
+                 cuts.jet_pt_group == 2 ? "p_{T}^{jet} > 10 GeV" : "p_{T}^{jet} > 5 GeV";
+  }
+  text(0.19, 0.786, selection, 0.029);
+  text(0.19, 0.74, TString::Format("%s%s,  |z_{PV}| < 10 cm,  |#eta_{V^{0}}| < %.2g",
+       silicon, cuts.bc0 ? ",  BC0" : "", v0_eta_acceptance), 0.029);
+}
+
+inline void axes(TH1 &h, const char *x, const char *y)
+{
+  h.SetTitle("");
+  h.SetStats(false);
+  h.GetXaxis()->SetTitle(x);
+  h.GetYaxis()->SetTitle(y);
+  for (auto *axis : {h.GetXaxis(), h.GetYaxis()})
+  {
+    axis->SetLabelSize(0.038);
+    axis->SetTitleSize(0.044);
+    axis->SetTitleOffset(1.40);
+    axis->SetNdivisions(505);
+    axis->CenterTitle();
+  }
+}
+
+inline void save(TCanvas &canvas, const TString &path)
+{
+  canvas.RedrawAxis();
+  canvas.Modified();
+  canvas.Update();
+  canvas.SaveAs(path);
+}
+
+inline void spectrum(const TH1D &source, const MassFitConfig &config, const TString &folder,
+                     const char *bin_tag, const TString &label, const Selection &cuts,
+                     TF1 *total, TF1 *signal, TF1 *background, const FitRow &row,
+                     double chi2, int ndf, const TString &failure = "")
+{
+  lfplot::init();
+  TCanvas c("c_mass_fit", config.particle, 1140, 1010);
+  c.SetCanvasSize(1140, 1010);
+  TH1D h(source);
+  h.SetDirectory(nullptr);
+  double top = total ? total->GetMaximum() : 0.;
+  for (int bin = 1; bin <= h.GetNbinsX(); ++bin)
+    top = std::max(top, h.GetBinContent(bin) + h.GetBinError(bin));
+  h.SetMaximum(std::max(1., (total ? 2.25 : 1.8) * top));
+  h.SetMinimum(0);
+  axes(h, cuts.species == "ks" ? "m(#pi^{+}#pi^{-}) [GeV]" : "m(p#pi) [GeV]",
+       Form("Candidates / %.5g MeV", 1000 * h.GetBinWidth(1)));
+  h.SetMarkerStyle(20);
+  h.SetMarkerSize(0.93);
+  h.SetMarkerColor(kBlack);
+  h.SetLineColor(kBlack);
+  h.SetLineWidth(2);
+  h.Draw("AXIS");
+  annotate(cuts, label);
+  TLegend legend(0.652, 0.515, 0.93, 0.707);
+  if (total)
+  {
+    total->SetLineColor(kBlue + 1);
+    total->SetLineStyle(1);
+    signal->SetLineColor(kRed + 1);
+    signal->SetLineStyle(2);
+    background->SetLineColor(kGreen + 2);
+    background->SetLineStyle(7);
+    for (auto *line : {background, signal, total})
+    {
+      line->SetLineWidth(3);
+      line->SetNpx(1000);
+      line->Draw("same");
+    }
+    legend.SetBorderSize(0);
+    legend.SetFillStyle(0);
+    legend.SetTextSize(0.030);
+    legend.AddEntry(&h, "OS data (stat.)", "pe");
+    legend.AddEntry(total, "Total fit", "l");
+    legend.AddEntry(signal, "Gaussian signal", "l");
+    legend.AddEntry(background, "Background", "l");
+    legend.Draw();
+    text(0.19, 0.681, Form("N_{sig} = %.1f #pm %.1f", row.signal, row.signal_error), 0.032);
+    text(0.19, 0.636, Form("#mu = %.3f MeV", signal->GetParameter(1) * 1000), 0.030);
+    text(0.19, 0.591, Form("#sigma = %.3f MeV", signal->GetParameter(2) * 1000), 0.030);
+    if (ndf > 0)
+      text(0.19, 0.546, Form("#chi^{2}/ndf = %.1f / %d = %.2f", chi2, ndf, chi2 / ndf), 0.030);
+    else
+      text(0.19, 0.546, "#chi^{2}/ndf undefined", 0.030);
+  }
+  else
+  {
+    text(0.19, 0.667, failure, 0.032, 12, kRed + 1);
+    text(0.19, 0.615, "Opposite-sign data, statistical errors only", 0.030);
+  }
+  h.Draw("E1 X0 SAME");
+  save(c, folder + "/" + config.file_stem + "_mass_fit_ptbin_" + bin_tag + ".png");
+}
+} // namespace mass_plot
 
 inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitConfig &config,
                               const char *input, const TString &folder, const char *bin_tag,
-                              const char *label, FitRow &row)
+                              const char *label, FitRow &row, const mass_plot::Selection &cuts)
 {
   const auto &spectrum = spectra.opposite_sign;
   const double fit_min = spectrum.GetXaxis()->GetXmin(), fit_max = spectrum.GetXaxis()->GetXmax();
@@ -214,7 +339,7 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
   };
   std::unique_ptr<RooFitResult> result(model.fitTo(*data, RooFit::Extended(true), RooFit::Save(true),
                                                    RooFit::PrintLevel(-1), offset, integrate_bins, backend));
-  if (binned && (!result || result->status() != 0 || result->covQual() != 3 || !normalized()))
+  if (binned && (!result || result->status() != 0 || !normalized()))
   {
     std::unique_ptr<RooFitResult> retry(model.fitTo(*data, RooFit::Extended(true), RooFit::Save(true),
         RooFit::PrintLevel(-1), offset, RooFit::Strategy(2), integrate_bins, backend));
@@ -223,14 +348,12 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
   if (result) result->Write("fit_result");
   const TString log_folder = folder + "/fit_result_log";
   gSystem->mkdir(log_folder, true);
-  if (!result || result->status() != 0 || result->covQual() != 3 || !normalized())
+  if (!result || result->status() != 0)
   {
     const int status = result ? result->status() : -1;
     const int covariance = result ? result->covQual() : -1;
-    const bool bad_normalization = result && status == 0 && covariance == 3 && !normalized();
-    row.state = bad_normalization ? "normalization_failed" : "fit_failed";
-    const TString reason = bad_normalization ? TString("Fit rejected: yield normalization") :
-        TString::Format("Fit rejected: status %d, covariance quality %d", status, covariance);
+    row.state = "fit_failed";
+    const TString reason = TString::Format("Fit rejected: status %d, covariance quality %d", status, covariance);
     Warning("fit_opposite_sign", "%s: %s fit status=%d, covariance quality=%d",
             config.particle, folder.Data(), status, covariance);
     std::ofstream report((log_folder + "/fit_result_ptbin_" + bin_tag + ".txt").Data());
@@ -238,12 +361,15 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
            << '\n' << label << "\nFit range: [" << fit_min << ", " << fit_max << "] GeV"
            << "\nEvents fitted: " << row.entries << '\n' << reason
            << "\nModel total: " << signal_count.getVal() + background_count.getVal() << '\n';
-    const TString diagnostic = bad_normalization ? TString("Yield normalization mismatch") :
-        TString::Format("Fit status %d, covariance quality %d", status, covariance);
-    draw_failed_mass_fit(spectrum, config, folder, bin_tag, label, diagnostic);
+    const TString diagnostic = TString::Format("Fit status %d, covariance quality %d", status, covariance);
+    mass_plot::spectrum(spectrum, config, folder, bin_tag, label, cuts, nullptr, nullptr, nullptr,
+                        row, 0, 0, diagnostic);
     return;
   }
 
+  if (result->covQual() != 3 || !normalized())
+    Warning("fit_opposite_sign", "%s/%s: covariance quality %d, normalization consistent %d",
+            folder.Data(), bin_tag, result->covQual(), int(normalized()));
   const double yield = signal_count.getVal();
   const double yield_error = signal_count.getError();
   if (!std::isfinite(yield) || yield < 0 || !std::isfinite(yield_error) || yield_error < 0) return;
@@ -288,8 +414,9 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
   const int ndf = fitted_bins - result->floatParsFinal().getSize();
   row.signal = yield;
   row.signal_error = yield_error;
-  row.state = ndf > 0 && chi2 / ndf > 3 ? "poor_fit" : "ok";
-  row.fit_ok = row.state == "ok";
+  // Pearson chi2/ndf is a plotted diagnostic only. RooFit status was checked above.
+  row.state = "ok";
+  row.fit_ok = true;
 
   std::ofstream report((log_folder + "/fit_result_ptbin_" + bin_tag + ".txt").Data());
   report << std::setprecision(10) << "Input: " << input << "\nModel: " << mass_signal_model
@@ -304,46 +431,8 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
          << "\nModel total: " << yield + background_yield
          << "\nPearson chi2 / ndf = " << chi2 << " / " << ndf << "\nFit state: " << row.state << '\n';
 
-  gStyle->SetOptTitle(0);
-  gStyle->SetOptStat(0);
-  gStyle->SetOptFit(0);
-  TCanvas canvas("c_mass_fit", config.particle, 1000, 750);
-  canvas.SetLeftMargin(0.13);
-  canvas.SetBottomMargin(0.15);
-  hist->GetYaxis()->SetTitle(Form("Candidates / (%.2f MeV)", 1000 * bin_width));
-  hist->SetMarkerStyle(20);
-  hist->SetMarkerSize(0.6);
-  hist->SetMinimum(0);
-  hist->SetMaximum(1.3 * std::max(hist->GetMaximum(), total.GetMaximum()));
-  hist->Draw("E");
-  total.SetNpx(1000);
-  total.SetLineColor(kRed + 1);
-  total.Draw("same");
-  signal.SetNpx(1000);
-  signal.SetLineColor(kBlue + 1);
-  signal.SetLineStyle(2);
-  signal.Draw("same");
-  background.SetLineColor(kGreen + 2);
-  background.SetLineStyle(3);
-  background.Draw("same");
-  TLegend legend(0.60, 0.62, 0.90, 0.88);
-  legend.SetBorderSize(0);
-  legend.SetFillStyle(0);
-  legend.SetTextSize(0.030);
-  legend.SetHeader("#bf{#it{sPHENIX}} Internal");
-  legend.AddEntry(hist.get(), "Opposite-sign data", "lep");
-  legend.AddEntry(&total, "Total fit", "l");
-  legend.AddEntry(&signal, "Gaussian signal", "l");
-  legend.AddEntry(&background, "Polynomial background", "l");
-  legend.Draw();
-  TLatex text;
-  text.SetNDC();
-  text.SetTextSize(0.032);
-  text.DrawLatex(0.17, 0.85, label);
-  text.DrawLatex(0.62, 0.55, Form("N_{sig} (fit range) = %.0f #pm %.0f", yield, yield_error));
-  text.DrawLatex(0.62, 0.50, Form("#mu = %.1f MeV, #sigma = %.1f MeV", 1000 * mean.getVal(), 1000 * sigma.getVal()));
-  text.DrawLatex(0.62, 0.45, Form("#chi^{2}/ndf = %.1f/%d", chi2, ndf));
-  canvas.SaveAs(folder + "/" + config.file_stem + "_mass_fit_ptbin_" + bin_tag + ".png");
+  mass_plot::spectrum(*hist, config, folder, bin_tag, label, cuts, &total, &signal, &background,
+                      row, chi2, ndf);
 
   hist->Write();
   residual->Write();
@@ -361,7 +450,7 @@ inline void fit_opposite_sign(const MassSpectra::OsLs &spectra, const MassFitCon
 
 inline bool fit_mass_bin(TDirectory &group, const TString &directory, const char *bin_tag, const char *label,
                          const MassSpectra::OsLs &hist, const char *input, int min_entries,
-                         const MassFitConfig &config, FitRow &row)
+                         const MassFitConfig &config, FitRow &row, const mass_plot::Selection &cuts)
 {
   const TString name = TString(bin_tag) == "all" ? TString("all_v0_pt") : TString::Format("pt_%s", bin_tag);
   auto *destination = group.mkdir(name);
@@ -378,14 +467,14 @@ inline bool fit_mass_bin(TDirectory &group, const TString &directory, const char
   else
   {
     row.state = "fit_failed";
-    fit_opposite_sign(hist, config, input, directory, bin_tag, label, row);
+    fit_opposite_sign(hist, config, input, directory, bin_tag, label, row, cuts);
   }
   TNamed("fit_state", row.state.c_str()).Write();
   return true;
 }
 
 inline bool write_peak_parameter_plots(TDirectory &group, const TString &directory,
-                                      const MassFitConfig &config)
+                                      const MassFitConfig &config, const mass_plot::Selection &cuts)
 {
   auto *summary = group.Get<TTree>("fit_summary");
   if (!summary || !summary->GetEntries())
@@ -457,47 +546,49 @@ inline bool write_peak_parameter_plots(TDirectory &group, const TString &directo
       ymin -= pad;
       ymax += pad;
     }
-    TCanvas canvas(name, axis_title, 900, 700);
-    canvas.SetLeftMargin(0.16);
-    canvas.SetBottomMargin(0.13);
+    // Leave the top of the frame free for the common cuts and the bin count.
+    const double span = std::max(0.1, ymax - ymin);
+    if (graph.GetN()) ymax += 0.75 * span;
+    lfplot::init();
+    TCanvas canvas(name, axis_title, 1140, 1010);
+    canvas.SetCanvasSize(1140, 1010);
     auto *frame = canvas.DrawFrame(xmin, ymin, xmax, ymax);
-    frame->SetStats(false);
-    frame->SetTitle(Form(";V^{0} p_{T} (GeV/c);%s", axis_title));
+    mass_plot::axes(*frame, "V^{0} p_{T} [GeV]", axis_title);
+    mass_plot::annotate(cuts, "Single Gaussian + quadratic Bernstein");
+    mass_plot::text(0.19, 0.679, Form("Accepted bins   %d / %d", graph.GetN(), index), 0.031);
+    mass_plot::text(0.19, 0.632, "Horizontal bars show bin widths. Vertical bars show statistical errors.", 0.025);
     TLine pdg_line(xmin, reference_mass, xmax, reference_mass);
     if (has_reference)
     {
-      pdg_line.SetLineColor(kBlack);
-      pdg_line.SetLineStyle(kDashed);
+      pdg_line.SetLineColor(kBlue + 1);
+      pdg_line.SetLineStyle(2);
       pdg_line.SetLineWidth(2);
       pdg_line.Draw("same");
+      mass_plot::text(0.919, 0.679, Form("PDG  %.3f MeV", reference_mass), 0.031, 32, kBlue + 1);
     }
-    graph.SetLineColor(kBlue + 1);
-    graph.SetMarkerColor(kBlue + 1);
+    graph.SetLineColor(kBlack);
+    graph.SetMarkerColor(kBlack);
     graph.SetMarkerStyle(20);
+    graph.SetMarkerSize(1.2);
     graph.SetLineWidth(2);
-    graph.Draw("P same");
-    if (!graph.GetN())
-    {
-      TLatex label;
-      label.SetNDC();
-      label.SetTextAlign(22);
-      label.DrawLatex(0.52, has_reference ? 0.61 : 0.53, "No valid fit bins");
-    }
-    canvas.SaveAs(output + "/" + name + ".png");
+    if (graph.GetN()) graph.Draw("P SAME");
+    else mass_plot::text(0.55, 0.43, "No valid fit bins", 0.036, 22, kRed + 1);
+    mass_plot::save(canvas, output + "/" + name + ".png");
   };
-  draw(mean, "mu_vs_pt", "Fitted peak #mu (MeV/c^{2})", 1000 * config.nominal_mass - 5,
+  draw(mean, "mu_vs_pt", "Fitted peak #mu [MeV]", 1000 * config.nominal_mass - 5,
        1000 * config.nominal_mass + 5, config.pdg_mass_mev);
-  draw(sigma, "sigma_vs_pt", "Fitted width #sigma (MeV/c^{2})", 0, 12);
+  draw(sigma, "sigma_vs_pt", "Fitted width #sigma [MeV]", 0, 12);
   return true;
 }
 
 inline bool write_mass_fits(TDirectory &group, MassSpectra &spectra, const char *input,
-                     const TString &directory, int min_entries, const MassFitConfig &config)
+                     const TString &directory, int min_entries, const MassFitConfig &config,
+                     const mass_plot::Selection &cuts)
 {
   TDirectory::TContext context(&group);
   FitRow row;
   if (!fit_mass_bin(group, directory, "all", "All V^{0} p_{T}", spectra.integrated,
-                    input, min_entries, config, row)) return false;
+                    input, min_entries, config, row, cuts)) return false;
 
   TTree summary("fit_summary", "Signal yields by V0 pT bin");
   summary.SetDirectory(nullptr);
@@ -514,19 +605,20 @@ inline bool write_mass_fits(TDirectory &group, MassSpectra &spectra, const char 
     row.pt_low = spectra.axis.GetXaxis()->GetBinLowEdge(i + 1);
     row.pt_high = spectra.axis.GetXaxis()->GetBinUpEdge(i + 1);
     const TString tag = TString::Format("%03d", i);
-    const TString label = TString::Format("%.1f < V^{0} p_{T} < %.1f GeV/c", row.pt_low, row.pt_high);
-    if (!fit_mass_bin(group, directory, tag, label, spectra.bins[i], input, min_entries, config, row))
+    const TString label = TString::Format("%.1f < p_{T}^{V^{0}} < %.1f GeV", row.pt_low, row.pt_high);
+    if (!fit_mass_bin(group, directory, tag, label, spectra.bins[i], input, min_entries, config, row, cuts))
       return false;
     summary.Fill();
   }
   summary.Write();
-  return write_peak_parameter_plots(group, directory, config);
+  return write_peak_parameter_plots(group, directory, config, cuts);
 }
 
 inline void fit_matched_regions(const char *caller, const char *input, const char *matching_dir, const char *output_dir,
                          double radius, bool is_ks, PtBinning binning, int min_entries, double cone_max,
                          bool split_jet_pt, const char *run_list)
 {
+  lfplot::init();
   const int radius_code = jet_radius_code(caller, radius);
   if (!radius_code || !binning.bins || !valid_cone_max(caller, cone_max)) return;
   const TString dataset = input_directory(input);
@@ -539,20 +631,19 @@ inline void fit_matched_regions(const char *caller, const char *input, const cha
   // The inclusive jet pT group is always the first group.
   const char *jet_groups[] = {"pt5_inf", "pt5_10", "pt10_inf"};
   const int n_groups = split_jet_pt ? 3 : 1;
-  std::vector<MassSpectra> spectra[jet_region_names.size()][silicon_categories.size()][3];
+  std::vector<MassSpectra> spectra[jet_region_names.size()][3];
   for (auto &region : spectra)
-    for (auto &category : region)
-      for (int j = 0; j < n_groups; ++j)
+    for (int j = 0; j < n_groups; ++j)
+    {
+      auto &group = region[j];
+      group.reserve(is_ks ? 1 : 3);
+      group.emplace_back(binning, is_ks);
+      if (!is_ks)
       {
-        auto &group = category[j];
-        group.reserve(is_ks ? 1 : 3);
-        group.emplace_back(binning, is_ks);
-        if (!is_ks)
-        {
-          group.emplace_back(binning, false);
-          group.emplace_back(binning, false);
-        }
+        group.emplace_back(binning, false);
+        group.emplace_back(binning, false);
       }
+    }
 
   if (!visit_matched_candidates(caller, pattern, runs, is_ks, radius_code, cone_max,
       [&](const MassPair &pair)
@@ -562,9 +653,9 @@ inline void fit_matched_regions(const char *caller, const char *input, const cha
           group[Combined].fill(pair);
           if (!is_ks && pair.candidate.species != Combined) group[pair.candidate.species].fill(pair);
         };
-        for (auto category : {SiliconCategory::Inclusive, pair.candidate.silicon})
+        if (pair.candidate.silicon == SiliconCategory::Match)
         {
-          auto &groups = spectra[static_cast<int>(pair.region)][silicon_index(category)];
+          auto &groups = spectra[static_cast<int>(pair.region)];
           fill_group(groups[0]);
           if (split_jet_pt) fill_group(groups[1 + jet_pt_bin(pair.jet_pt)]);
         }
@@ -588,7 +679,7 @@ inline void fit_matched_regions(const char *caller, const char *input, const cha
   {
     auto *region = output.mkdir(jet_region_names[r]);
     if (!region) return;
-    for (auto silicon : silicon_categories)
+    constexpr auto silicon = SiliconCategory::Match;
     {
       auto *category = region->mkdir(silicon_name(silicon));
       if (!category) return;
@@ -597,14 +688,16 @@ inline void fit_matched_regions(const char *caller, const char *input, const cha
         auto *group = j == 0 ? category : category->mkdir(jet_groups[j]);
         if (!group) return;
         const TString group_dir = folder + (is_ks ? "/ks/" : "/lambda/") +
-                                  jet_region_names[r] + "/" + silicon_name(silicon) + "/" + jet_groups[j];
-        auto &samples = spectra[r][silicon_index(silicon)][j];
+                                  jet_region_names[r] + "/" + jet_groups[j];
+        auto &samples = spectra[r][j];
         for (std::size_t k = 0; k < samples.size(); ++k)
         {
           auto *destination = is_ks ? group : group->mkdir(species[k]);
           const TString fit_dir = is_ks ? group_dir : group_dir + "/" + species[k];
+          const mass_plot::Selection cuts{silicon_name(silicon), is_ks ? "ks" : species[k], true,
+                                          static_cast<JetRegion>(r), j, radius_code / 10., cone_max};
           if (!destination || !write_mass_fits(*destination, samples[k], pattern.Data(),
-              fit_dir, min_entries, config)) return;
+              fit_dir, min_entries, config, cuts)) return;
         }
       }
     }

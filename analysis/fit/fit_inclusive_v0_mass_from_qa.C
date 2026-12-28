@@ -100,12 +100,13 @@ void fit_qa_channel(const TString &dataset, const TString &qa_base, const TStrin
   TNamed("signal_yield_range", mass_signal_yield_range).Write();
   auto *match = output.mkdir("match");
   if (!match) throw std::runtime_error("Could not create match fit directory");
-  const TString folder = out_base + "/" + config.file_stem + "/match";
+  const TString folder = out_base + "/" + config.file_stem;
   for (int i = 0; i < species_count; ++i)
   {
     auto *group = is_ks ? match : match->mkdir(species_names[i]);
     const TString dir = is_ks ? folder : folder + "/" + species_names[i];
-    if (!group || !write_mass_fits(*group, spectra[i], input.Data(), dir, min_entries, config))
+    const mass_plot::Selection cuts{"match", is_ks ? "ks" : species_names[i], true};
+    if (!group || !write_mass_fits(*group, spectra[i], input.Data(), dir, min_entries, config, cuts))
       throw std::runtime_error("Could not save fits in " + std::string(dir.Data()));
   }
   output.Close();
@@ -119,6 +120,7 @@ void fit_inclusive_v0_mass_from_qa(const char *input = lambda_ks_jet::default_da
                                    double pt_min = 0, double pt_max = 10, int min_entries = 100)
 {
   using namespace lambda_ks_jet;
+  lfplot::init();
   const TString choice(channel);
   if (choice != "both" && choice != "Kshort" && choice != "Lambda0")
   {
@@ -129,7 +131,7 @@ void fit_inclusive_v0_mass_from_qa(const char *input = lambda_ks_jet::default_da
   if (!binning.bins) return;
   const auto dataset = input_directory(input);
   const TString qa_base = qa_dir ? TString(qa_dir) : analysis_directory(dataset, "QA");
-  const TString folder = output_dir ? TString(output_dir) : analysis_directory(dataset, "fit") + "/inclusive/match_from_qa";
+  const TString folder = output_dir ? TString(output_dir) : analysis_directory(dataset, "fit") + "/inclusive/from_qa";
   try
   {
     if (choice == "both" || choice == "Kshort") fit_qa_channel(dataset, qa_base, folder, binning, min_entries, true);

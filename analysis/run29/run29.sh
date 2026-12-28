@@ -3,7 +3,7 @@
 set -eo pipefail
 root=/sphenix/user/xyu3/LFJet
 src=$root/analysis/run29
-if [[ $# == 0 ]]; then echo "run29.sh build | {advance,check,plan,match,analyze,data} {wave1_20000,full_40000} [sample first 500]"; exit 2; fi
+if [[ $# == 0 ]]; then echo "run29.sh build | {advance,check,plan,match,analyze,data} {full_40000} [sample first 500]"; exit 2; fi
 if [[ $1 != --worker ]]; then
  case $1 in
     build) limit=1500;; advance|check|plan) limit=180;; match) limit=14400;; analyze) limit=32000;; data) limit=1800;; *) exit 2;;
@@ -18,7 +18,7 @@ shift
 if [[ $mode == advance || $mode == plan || $mode == check ]]; then
  exec python3 -B control.py "$mode" "$@"
 fi
-source /opt/sphenix/core/bin/sphenix_setup.sh -n new.5 >/dev/null
+source /opt/sphenix/core/bin/sphenix_setup.sh -n new >/dev/null
 source /opt/sphenix/core/bin/setup_local.sh /sphenix/u/xyu3/install >/dev/null
 set -u
 root=/sphenix/user/xyu3/LFJet
@@ -30,13 +30,13 @@ if [[ $mode == build ]]; then
 fi
 tag=$1
 shift
-case $tag in wave1_20000) num=5000;; full_40000) num=10000;; *) exit 2;; esac
+case $tag in full_40000) num=10000;; *) exit 2;; esac
 base=/sphenix/u/xyu3/hftg01/LFJet/pp_sim_run29
-out=$root/analysis/out/MC/run29/$tag/eta07
+out=$root/analysis/out/MC/run29/$tag/eta07_z10_20261226_59b481c9
 cfg=$out/run29.tsv
 bin=$src/mc/lfjet_mc
 cd "$out"
-sha256sum --quiet -c programs.sha256
+if [[ $mode == match ]]; then sha256sum --quiet -c matcher.sha256; else sha256sum --quiet -c programs.sha256; fi
 stamp() { printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$1" >> timing.tsv; }
 step() {
  local key=$1
@@ -58,7 +58,7 @@ elif [[ $mode == analyze ]]; then
  step export "$bin" export --input-dir tables --output tables/corrections.root
  step mc_fits "$bin" fit --input tables/mass.csv --factors tables/factors.csv --output tables/fit_closure.csv
  step corrections_plots "$bin" figures --input-dir tables --output-dir "$out"
- step pvz_joint "$src/mc/pvz_counts" "$base" "$tag" tables "$cfg" "$tag"_eta07
+ step pvz_joint "$src/mc/pvz_counts" "$base" "$tag" tables "$cfg" "$tag"_eta07_z10
  step mc_panels "$src/mc/report_panels" mc tables artwork
  step closure_panels "$src/mc/control_panels" tables artwork
  step edge_response "$src/mc/edge_check" "$base" "$tag" tables "$cfg"

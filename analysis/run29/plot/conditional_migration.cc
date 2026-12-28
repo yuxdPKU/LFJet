@@ -1,3 +1,4 @@
+#include "../../style/MC29Style.h"
 // Compile with c++ -O2 -I ANALYSIS_INCLUDE conditional_migration.cc $(root-config --cflags --libs)
 // Usage: conditional_migration TABLES_DIR OUTPUT_DIR
 #include "lfjet_csv.h"
@@ -96,8 +97,8 @@ Matrix v0_matrix(int threshold)
   const auto scope = threshold ? "pt"+std::to_string(threshold)+"_inf" : "v0only";
   Matrix m{"v0_pt",scope,"conditional_v0_pt_"+scope,
            "V^{0} p_{T} migration",
-           threshold ? "Truth reference jet p_{T} > "+std::to_string(threshold)+" GeV/c" : "Inclusive in reference jets and cone assignment",
-           "Truth V^{0} p_{T} [GeV/c]","Reco V^{0} p_{T} [GeV/c]","V0_candidate",{}, {}, {}};
+           threshold ? "Truth reference jet p_{T} > "+std::to_string(threshold)+" GeV" : "Inclusive in reference jets and cone assignment",
+           "Truth V^{0} p_{T} [GeV]","Reco V^{0} p_{T} [GeV]","V0_candidate",{}, {}, {}};
   for (int i=0;i<n_v0;++i) m.x.push_back(interval(v0_edges[i],v0_edges[i+1]));
   m.y=m.x;
   m.y.push_back("Out p_{T}");
@@ -109,7 +110,7 @@ Matrix cone_matrix(int threshold)
 {
   const auto scope="pt"+std::to_string(threshold)+"_inf";
   Matrix m{"cone",scope,"conditional_cone_"+scope,
-           "V^{0} cone assignment", "Recorded truth/reco axes  |  Truth jet p_{T} > "+std::to_string(threshold)+" GeV/c",
+           "V^{0} cone assignment", "Recorded truth/reco axes  |  Truth jet p_{T} > "+std::to_string(threshold)+" GeV",
            "Truth cone","Reco cone","V0_candidate",cones,cones,{}};
   m.prepare();
   return m;
@@ -119,8 +120,8 @@ Matrix jet_matrix(int threshold)
 {
   const auto scope="pt"+std::to_string(threshold)+"_inf";
   Matrix m{"jet_pt",scope,"conditional_jet_pt_"+scope,
-           "Reference jet p_{T} migration","Axis-matched #DeltaR < 0.2  |  Truth jet p_{T} > "+std::to_string(threshold)+" GeV/c",
-           "Truth jet p_{T} [GeV/c]","Reco jet p_{T} [GeV/c]","event",{}, {}, {}};
+           "Reference jet p_{T} migration","Axis-matched #DeltaR < 0.2  |  Truth jet p_{T} > "+std::to_string(threshold)+" GeV",
+           "Truth jet p_{T} [GeV]","Reco jet p_{T} [GeV]","event",{}, {}, {}};
   for (std::size_t i=0;i<jet_edges.size();++i)
   {
     const auto label=i+1<jet_edges.size()?interval(jet_edges[i],jet_edges[i+1]):">100";
@@ -186,7 +187,7 @@ void event_matrices(const fs::path &file,std::array<Matrix,2> &jets)
       "truth_jet_high","reco_state","reco_jet_bin","reco_jet_low","reco_jet_high","association","raw","sumw","sumw2"}))
   {
     // Use the >5 baseline for actual axis pairs. Reapplying >10 to truth
-    // preserves crossings into recorded 5-10 GeV/c reco reference jets.
+    // preserves crossings into recorded 5-10 GeV reco reference jets.
     if (row.at("sample")!="nominal"||row.at("fold")!="all"||row.at("jet")!="pt5_inf"||
         row.at("association")!="axis_matched") continue;
     require(row.at("truth_state")=="selected"&&row.at("reco_state")=="selected","Invalid matched-axis entry");
@@ -225,8 +226,8 @@ std::string pct(double value)
 void draw(const Matrix &m,const fs::path &out,std::vector<Row> &cells,std::vector<Row> &summaries)
 {
   const int nx=m.x.size(),ny=m.y.size();
-  TCanvas canvas(m.file.c_str(),"",1040,890);
-  canvas.SetMargin(.20,.14,.18,.20);
+  TCanvas canvas(m.file.c_str(),"",1180,1070);
+  canvas.SetMargin(.205,.18,.204,.247);
   canvas.SetTicks(1,1);
   TH2D matrix(("hist_"+m.file).c_str(),"",nx,0,nx,ny,0,ny);
   matrix.SetDirectory(nullptr);
@@ -286,19 +287,23 @@ void draw(const Matrix &m,const fs::path &out,std::vector<Row> &cells,std::vecto
     for (int j=0;j<ny;++j)
       if (fractions[i][j]>0)
       {
-        values.SetTextColor(fractions[i][j]<.50?kWhite:kBlack);
+        values.SetTextColor(fractions[i][j]<.35?kWhite:kBlack);
         values.DrawLatex(i+.5,j+.5,pct(fractions[i][j]).c_str());
       }
-  text(.20,.944,m.title,.046);
-  text(.20,.895,m.subtitle,.032);
-  text(.20,.853,m.basis=="event"?"Run 29 nominal  |  Weighted per axis-matched event":"Run 29 nominal  |  Weighted per truth-matched primary V^{0}",.027);
-  text(.20,.817,"Color and cell labels: percent within each truth column",.023);
-  text(.39,.045,m.x_title,.029);
+  lfmcplot::mark(.04,.956,.035);
+  lfmcplot::label(.956,.956,m.title,.033,32);
+  lfmcplot::label(.956,.905,m.subtitle,.025,32);
+  text(.075,.834,m.basis=="event"?"Run 29, weighted per axis-matched event":"Run 29, weighted per truth-matched primary V^{0}",.027);
+  text(.075,.790,"Conditional migration, percent per truth column",.025);
+  lfmcplot::label(.517,.031,m.x_title,.034,22);
+  matrix.GetZaxis()->SetTitle("Fraction [%]");
+  matrix.GetZaxis()->SetTitleSize(.033); matrix.GetZaxis()->SetTitleOffset(1.25);
   TLatex y;
   y.SetNDC();y.SetTextFont(42);y.SetTextSize(.031);y.SetTextAngle(90);
   y.DrawLatex(.032,.34,m.y_title.c_str());
   if (!occupied) text(.36,.52,"No supported truth columns",.04);
   const auto path=out/(m.file+".png");
+  lfmcplot::finish(canvas);
   canvas.SaveAs(path.c_str());
   require(fs::is_regular_file(path)&&fs::file_size(path)>0,"Cannot write "+path.string());
 }
@@ -320,9 +325,9 @@ try
   std::array<Matrix,2> jet{jet_matrix(5),jet_matrix(10)};
   candidate_matrices(tables/"joint_response.csv",all,v0,cone);
   event_matrices(tables/"edge_jet_response.csv",jet);
-  gROOT->SetBatch(true);
+  lfmcplot::init();
   gStyle->SetOptStat(0);
-  gStyle->SetPalette(kViridis);
+  gStyle->SetPalette(kBird);
   fs::create_directories(out);
   std::vector<Row> cells,summary;
   draw(all,out,cells,summary);

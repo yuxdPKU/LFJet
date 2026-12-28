@@ -240,7 +240,9 @@ void fill_v0(Raw &raw, const lfmc::MatchEvent &event, const lfmc::MatchedV0 &v)
       (v.selected && !(std::abs(v.reco_eta) < lambda_ks_jet::v0_eta_acceptance)))
     throw std::runtime_error("Compact V0 candidate violates the |eta_V0|<1.1 acceptance");
   const auto name = lfmc::species(v.pdg);
-  const auto truth = lfmc::assigned(event.truth_ref, event.truth_jet_pt, v.truth_region, std::hypot(v.px, v.py));
+  if (v.selected && !lfmc::in_vertex_window(v.reco_pv_z)) throw std::runtime_error("Invalid reconstructed PV");
+  const auto truth = lfmc::truth_fiducial(truth_eta,v.truth_production_z) ?
+    lfmc::assigned(event.truth_ref, event.truth_jet_pt, v.truth_region, std::hypot(v.px, v.py)) : lfmc::Bin{};
   const auto reco = v.selected ? lfmc::assigned(event.reco_ref,event.reco_jet_pt,v.reco_region,v.reco_pt) : lfmc::Bin{};
   const std::size_t origin_index = source == "Primary" ? 1 : source == "XiCharged" ? 2 :
                                    source == "XiNeutral" ? 3 : source == "Other" ? 4 : 5;
@@ -462,7 +464,7 @@ try
     return 2;
   }
   const fs::path root(argv[1]), out(argv[3]);
-  const std::string snapshot(argv[2]), match = argc >= 6 ? argv[5] : snapshot + "_eta07";
+  const std::string snapshot(argv[2]), match = argc >= 6 ? argv[5] : snapshot + "_eta07_z10";
   const double min_weight = argc == 7 ? lfmc::as_double(argv[6]) : 15;
   for (const auto &tag : {snapshot, match})
     require(!tag.empty() && tag.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") ==

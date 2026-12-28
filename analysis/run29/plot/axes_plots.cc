@@ -1,3 +1,5 @@
+#include "../../style/MC29Style.h"
+#include "../include/PairEfficiency.h"
 // Run 29 efficiency tables and paired pT / signed eta panels for matched truth V0s.
 #include "../include/lfjet_csv.h"
 #include "../include/v0_candidate_categories.h"
@@ -28,11 +30,8 @@ using Counts=std::map<string,Count>;
 using Ledger=std::map<Index,Counts>;
 struct Definition {string name,top,bottom;};
 const std::vector<Definition> definitions{
-  {"acceptance","A","T"},{"tracking","M","A"},{"selection","K","M"},
-  {"inside_efficiency","K","T"},{"efficiency","F","T"},
-  {"pair_over_generated","M","T"},{"silicon_over_accepted","S","A"},
-  {"silicon_bc0_over_accepted","S0","A"},{"outside_over_generated","F-K","T"},
-  {"outside_fraction","F-K","F"},{"pair_outside_over_generated","Pair-M","T"}};
+  {"acceptance","A","T"},{"tracking","Pair","A"},{"selection","F","Pair"},
+  {"efficiency","F","T"}};
 struct Point {double v=NAN,minus=0,plus=0;};
 Point measure(const Count& n,const Count& d) {
   if(n.raw<0||n.raw>d.raw||n.w<-1.e-9||n.w>d.w+1.e-9*std::max(1.,d.w)) throw std::runtime_error("non-nested stage counts");
@@ -58,6 +57,11 @@ Measurements read_counts(const fs::path& tables){
   // The pT projection must reproduce the same denominators as the correction analysis.
   std::size_t checked=0;
   for(const auto& r:read_csv((tables/"bins.csv").string(),split_fields("sample fold species region jet bin T A Pair M K F",' '))){
+    require((!lfmcplot::contained(r.at("region")) || as_double(r.at("A"))==as_double(r.at("T"))) &&
+            as_double(r.at("T"))>=as_double(r.at("A")) &&
+            as_double(r.at("M"))==as_double(r.at("Pair")) &&
+            as_double(r.at("K"))==as_double(r.at("F")),
+            "Rebuild bins.csv without daughter acceptance cuts");
     if(r.at("region")=="PC")continue;
     auto& counts=inputs[{r.at("sample"),r.at("fold"),"pt",r.at("species"),r.at("region"),r.at("jet"),as_int(r.at("bin"))}];
     for(auto k:{"T","A","Pair","M","K","F"})
@@ -90,24 +94,53 @@ Measurements read_counts(const fs::path& tables){
             file<<','<<v.raw<<','<<v.w<<','<<v.w2;
             total[axis][k].raw+=v.raw;
             total[axis][k].w+=v.w;
+            total[axis][k].w2+=v.w2;
           }
-          for(auto [u,v]:{std::pair<string,string>{"F","K"},{"Pair","M"}}){
-            const auto& a=c[u];const auto& b=c[v];
-            c[u+"-"+v]={a.raw-b.raw,a.w-b.w,a.w2-b.w2};
-          }
-          for(const auto& d:definitions){
-            auto p=measure(c.at(d.top),c.at(d.bottom));
+          const auto same=[](const Count& x,const Count& y) {
+            return x.raw==y.raw && x.w==y.w && x.w2==y.w2;
+          };
+          const bool contained=axis=="eta" || lfmcplot::contained(region);
+          require((!contained || same(c.at("A"),c.at("T"))) &&
+                  same(c.at("M"),c.at("Pair")) &&
+                  same(c.at("K"),c.at("F")), "Rebuild axes.csv without daughter acceptance cuts");
+          for(const auto& d:definitions) {
+            const auto& numerator=c.at(d.top);
+            const auto& denominator=c.at(d.bottom);
+            Point p;
+            if(d.name=="acceptance" && contained) {
+              if(denominator.w>0.) p={1.,0.,0.};
+            } else if(d.name=="tracking") {
+              if(denominator.w>0.) {
+                double e=lfmcplot::pair_over_acceptance_error(numerator.w,denominator.w,numerator.w2,denominator.w2);
+                p={numerator.w/denominator.w,e,e};
+              }
+            } else p=measure(numerator,denominator);
             if(sample=="nominal" && fold=="all")points[key][d.name]=p;
             if(std::isfinite(p.v))file<<','<<p.v<<','<<p.minus<<','<<p.plus;
             else file<<",,,";
           }
+          if(sample=="nominal" && fold=="all") {
+            for(const std::string quantity:{"T","A","Pair","F"}) {
+              const auto& v=c.at(quantity);
+              points[key]["neff_"+quantity]=v.w2>0. ? Point{v.w*v.w/v.w2,0.,0.} : Point{};
+            }
+          }
           file<<'\n';
         }
       }
-      for(auto& k:metrics){
-        auto a=total["pt"][k],b=total["eta"][k];
-        require(a.raw==b.raw&&std::abs(a.w-b.w)<1.e-9*std::max(1.,a.w),"pT / eta projections disagree for "+s+"/"+region+"/"+k);
+      // The pT projection includes all truth eta. The restricted eta axis
+      // therefore projects to A, not T. Its missing population is T(pT)-A(pT).
+      // Every subsequent stage lives entirely inside the mother eta window.
+      const auto close=[](double x,double y){return std::abs(x-y)<1.e-8*std::max(1.,std::abs(x));};
+      for(const auto& k:metrics){
+        const auto& a=total["pt"][k=="T"?"A":k];
+        const auto& b=total["eta"][k];
+        require(a.raw==b.raw && close(a.w,b.w) && close(a.w2,b.w2),
+                "pT / eta projections disagree for "+s+"/"+region+"/"+jet+"/"+k);
       }
+      const auto& t=total["pt"]["T"];
+      const auto& a=total["pt"]["A"];
+      require(t.raw>=a.raw && t.w>=a.w && t.w2>=a.w2,"Negative mother eta flow");
     }
   file.close();
   std::cout<<"Validated "<<checked<<" pT rows and all pT/eta projection sums\n";
@@ -117,12 +150,12 @@ Measurements read_counts(const fs::path& tables){
 struct Curve {string id,legend,hex;int style;};
 struct Group {string id,title;std::vector<Curve> curves;};
 const std::vector<Group> families{
- {"stages","Efficiency",{{"acceptance","A/T","#2972B0",20},{"tracking","M/A","#CC7118",21},{"selection","K/M","#177958",22},{"inside_efficiency","K/T","#383479",23},{"efficiency","F/T","#A32848",24}}},
- {"tracking","Pair efficiency",{{"tracking","M/A","#126488",20},{"pair_over_generated","M/T","#CC7118",21},{"silicon_over_accepted","Si/A","#177958",22},{"silicon_bc0_over_accepted","Si+BC0/A","#753E85",23}}},
- {"boundary","Fraction",{{"outside_over_generated","(F-K)/T","#126488",20},{"outside_fraction","(F-K)/F","#CC7118",21},{"pair_outside_over_generated","(Pair-M)/T","#177958",22}}}};
+ {"stages","Efficiency factor",{{"acceptance","A/T","#1864A1",24},{"tracking","Pair/A","#C35317",21},{"selection","F/Pair","#007554",22},{"efficiency","F/T","#552F96",25}}},
+ {"tracking","Pair reconstruction",{{"tracking","Pair/A","#126488",20}}},
+ {"effective_counts","N_{eff}",{{"neff_T","T","#1864A1",20},{"neff_A","A","#C35317",24},{"neff_Pair","Pair","#007554",22},{"neff_F","F","#552F96",25}}}};
 const std::map<string,string> labels{{"Lambda","#Lambda"},{"LambdaBar","#bar{#Lambda}"},{"Kshort","K^{0}_{S}"},
- {"LbKS","#bar{#Lambda}/K^{0}_{S}"},{"LKS","#Lambda/K^{0}_{S}"},{"pt5_inf","p_{T}^{jet} > 5 GeV/c"},{"pt10_inf","p_{T}^{jet} > 10 GeV/c"},
- {"pt5_10","5 < p_{T}^{jet} #leq 10 GeV/c"},{"all","No jet required"},{"JC","JC  (#DeltaR < 0.4)"},{"OutsideJC","Outside JC  (#DeltaR > 0.4)"},{"PC+","PC+"},{"PC-","PC-"},{"Inclusive","Inclusive"}};
+ {"LbKS","#bar{#Lambda}/K^{0}_{S}"},{"LKS","#Lambda/K^{0}_{S}"},{"pt5_inf","p_{T}^{jet} > 5 GeV"},{"pt10_inf","p_{T}^{jet} > 10 GeV"},
+ {"pt5_10","5 < p_{T}^{jet} #leq 10 GeV"},{"all","No jet required"},{"JC","JC  (#DeltaR < 0.4)"},{"OutsideJC","Outside JC  (#DeltaR > 0.4)"},{"PC+","PC+"},{"PC-","PC-"},{"Inclusive","Inclusive"}};
 Point get(const Measurements& data,const string& s,const string& region,const string& jet,const string& axis,int bin,const string& metric){
  auto by=[&](const string& h){return data.at({"nominal","all",axis,h,region,jet,bin}).at(metric);};
  if(s!="LKS"&&s!="LbKS")return by(s);
@@ -133,41 +166,46 @@ Point get(const Measurements& data,const string& s,const string& region,const st
 void render(const Measurements& data,const fs::path& out,const string& s,const string& jet,const Fields& regions,const Group& group) {
  const bool ratio=s=="LKS"||s=="LbKS";
  string id=group.id+"_"+s+"_"+(regions[0]=="PC+"?"PC":regions[0]);
- const int h=regions.size()==1?525:900;
+ const int h=regions.size()==1?650:1080;
  TCanvas canvas(id.c_str(),"",1440,h); canvas.SetCanvasSize(1440,h);
- auto accent=TColor::GetColor("#172F47");
- TLatex text;text.SetNDC();text.SetTextFont(42);text.SetTextColor(accent);text.SetTextSize(32./h);
- text.DrawLatex(.055,1.-40./h,("Run 29   |   "+labels.at(s)+"   |   "+labels.at(jet)).c_str());
- text.SetTextSize(22./h);
- text.DrawLatex(.055,19./h,"Truth V^{0}   |   0.5 < p_{T} < 5 GeV/c   |   |#eta| < 1.1   |   Weighted MC   |   Points omitted for zero denominators");
- TLegend legend(.465,1.-60./h,.97,1.-8./h); legend.SetNColumns(group.curves.size());
+ auto accent=kBlack;
+ lfmcplot::mark(.051,1.-28./h,25./h);
+ TLatex text;text.SetNDC();text.SetTextFont(42);text.SetTextColor(accent);text.SetTextSize(25./h);
+ lfmcplot::label(.41,1.-28./h,labels.at(s)+"   |   "+labels.at(jet),25./h);
+ lfmcplot::label(.41,1.-64./h,"A: |#eta_{V^{0}}| < 1.1, no daughter #eta cut   |   |z| #leq 10 cm",22./h);
+ text.SetTextSize(20./h);
+ const char* errors=ratio?"Central ratios only":group.id=="effective_counts"?"N_{eff} = (#Sigma w)^{2}/#Sigma w^{2}":"Pair/A includes covariance. Wilson intervals except geometric unity.";
+ text.DrawLatex(.052,18./h,(std::string("Run 29, 0.5 < p_{T} < 5 GeV. #eta panels conditional on A.   ")+errors).c_str());
+ TLegend legend(.16,1.-124./h,group.id=="tracking"?.38:.905,1.-79./h); legend.SetNColumns(group.curves.size());
  legend.SetBorderSize(0);legend.SetFillStyle(0);legend.SetTextFont(42);legend.SetTextSize(23./h);
  std::vector<std::unique_ptr<TGraphAsymmErrors>> keep;
 
- double maximum=0;
- for(const auto& reg:regions)for(const string axis:{"pt","eta"})for(const auto& c:group.curves)
-   for(int b=0;b<int(edges(axis).size()-1);b++){
-     auto p=get(data,s,reg,jet,axis,b,c.id);
-     if(std::isfinite(p.v))maximum=std::max(maximum,p.v+p.plus);
-   }
- const double hi=ratio?std::max(1.26,1.13*maximum):std::clamp(1.18*maximum,.05,1.15);
  for(std::size_t i=0;i<regions.size();i++)for(int a=0;a<2;a++){
    canvas.cd();const string axis=a?"eta":"pt";
    const auto& e=edges(axis);
-   const double top=1.-65./h,step=(top-47./h)/regions.size();
+   const double top=1.-128./h,step=(top-47./h)/regions.size();
    auto pad=new TPad(("pad"+std::to_string(i*2+a)).c_str(),"",.5*a,top-(i+1)*step,.5*(a+1),top-i*step);
    pad->SetLeftMargin(.133);pad->SetRightMargin(.038);pad->SetTopMargin(.13);pad->SetBottomMargin(.172);
-   pad->SetTicks(1,1);pad->SetGridy();pad->Draw();pad->cd();
-   auto frame=pad->DrawFrame(e.front(),0,e.back(),hi);
+   pad->SetTicks(1,1);pad->Draw();pad->cd();
+   double maximum=0.,minimum=0.;
+   const bool counts=group.id=="effective_counts";
+   for(const auto& curve:group.curves)for(int b=0;b<int(e.size()-1);++b){
+     const auto p=get(data,s,regions[i],jet,axis,b,curve.id);
+     if(!std::isfinite(p.v)) continue;
+     maximum=std::max(maximum,p.v+p.plus);
+     minimum=std::min(minimum,p.v-p.minus);
+   }
+   if(counts)pad->SetLogy();
+   const double hi=counts?std::max(2.,2.*maximum):std::max(1.25,1.13*maximum);
+   auto frame=pad->DrawFrame(e.front(),counts?.6:minimum*1.1,e.back(),hi);
    frame->GetYaxis()->SetTitle((ratio?"Efficiency ratio":group.title).c_str());
-   frame->GetXaxis()->SetTitle(a?"Truth #eta^{V^{0}}":"Truth p_{T}^{V^{0}}  [GeV/c]");
+   frame->GetXaxis()->SetTitle(a?"Truth #eta^{V^{0}}":"Truth p_{T}^{V^{0}}  [GeV]");
    for(auto ax:{frame->GetXaxis(),frame->GetYaxis()}){ax->SetLabelSize(.045);ax->SetTitleSize(.053);ax->SetTitleOffset(1.13);ax->SetNdivisions(507);}
-   text.SetTextSize(.058);text.DrawLatex(.135,.911,labels.at(regions[i]).c_str());
-   if(ratio){TLine line;line.SetLineStyle(2);line.SetLineColor(accent);line.DrawLine(e.front(),1,e.back(),1);}
+   text.SetTextSize(.058);text.DrawLatex(.135,.911,Form("(%c)   %s",int(97+2*i+a),labels.at(regions[i]).c_str()));
    for(const auto& c:group.curves){
      auto g=std::make_unique<TGraphAsymmErrors>();
      g->SetName((id+"_"+regions[i]+"_"+axis+"_"+c.id).c_str());
-     g->SetLineWidth(c.id=="efficiency"||c.id=="inside_efficiency"?3:2);
+     g->SetLineWidth(c.id=="efficiency"?3:2);
      g->SetLineColor(TColor::GetColor(c.hex.c_str()));g->SetMarkerColor(g->GetLineColor());g->SetMarkerStyle(c.style);g->SetMarkerSize(1.22);
      for(int b=0;b<int(e.size()-1);b++){
        auto p=get(data,s,regions[i],jet,axis,b,c.id);
@@ -176,11 +214,19 @@ void render(const Measurements& data,const fs::path& out,const string& s,const s
        g->SetPoint(j,e[b]+half,p.v);g->SetPointError(j,half,half,p.minus,p.plus);
      }
      if(!i&&!a)legend.AddEntry(g.get(),c.legend.c_str(),"lp");
+     if(c.id=="acceptance" && (a || lfmcplot::contained(regions[i]))){
+       // Only contained cones and in-window eta intervals are unity by construction.
+       g->SetLineStyle(2);
+       for(int k=0;k<g->GetN();++k){
+         TLine line; line.SetLineStyle(2); line.SetLineColor(g->GetLineColor()); line.SetLineWidth(2);
+         line.DrawLine(g->GetPointX(k)-g->GetErrorXlow(k),1.,g->GetPointX(k)+g->GetErrorXhigh(k),1.);
+       }
+     }
      if(g->GetN())g->Draw("P SAME");
      keep.emplace_back(std::move(g));
    }
  }
- canvas.cd();legend.Draw();
+ canvas.cd();legend.Draw(); lfmcplot::finish(canvas);
  for(auto ext:{".png",".pdf",".root"})canvas.SaveAs((out/(id+ext)).c_str());
  canvas.Clear();
 }
@@ -188,7 +234,7 @@ void render(const Measurements& data,const fs::path& out,const string& s,const s
 
 int main(int argc,char** argv)try{
  if(argc!=3)throw std::invalid_argument("axes_plots TABLES_DIR ARTWORK_DIR");
- gROOT->SetBatch(true);gStyle->SetOptStat(0);gStyle->SetEndErrorSize(2);
+ lfmcplot::init();
  auto points=read_counts(argv[1]);
  for(const string jet:{"pt5_inf","pt10_inf","pt5_10","all"}){
    auto dir=fs::path(argv[2])/"efficiency_axes"/jet;

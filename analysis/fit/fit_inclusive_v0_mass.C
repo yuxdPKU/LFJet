@@ -120,13 +120,14 @@ bool fit_inclusive_channel(const TString &dataset, const TString &folder, bool i
     const char *name = silicon_name(category);
     auto *group = output.mkdir(name);
     if (!group) return false;
-    const TString dir = folder + "/" + config.file_stem + "/" + name;
+    const TString dir = folder + "/" + config.file_stem;
     auto &samples = spectra[silicon_index(category)];
     for (std::size_t i = 0; i < samples.size(); ++i)
     {
       auto *destination = is_ks ? group : group->mkdir(species_names[i]);
       const TString fit_dir = is_ks ? dir : dir + "/" + species_names[i];
-      if (!destination || !write_mass_fits(*destination, samples[i], os.Data(), fit_dir, min_entries, config))
+      const mass_plot::Selection cuts{name, is_ks ? "ks" : species_names[i], bc_zero_only};
+      if (!destination || !write_mass_fits(*destination, samples[i], os.Data(), fit_dir, min_entries, config, cuts))
         return false;
     }
   }
@@ -147,6 +148,7 @@ void fit_inclusive_v0_mass(const char *input = lambda_ks_jet::default_dataset, c
                            const char *silicon_category = "all")
 {
   using namespace lambda_ks_jet;
+  lfplot::init();
   const TString choice(channel);
   if (choice != "both" && choice != "Kshort" && choice != "Lambda0")
   {
@@ -154,21 +156,18 @@ void fit_inclusive_v0_mass(const char *input = lambda_ks_jet::default_dataset, c
     return;
   }
   const TString silicon(silicon_category);
-  std::vector<SiliconCategory> categories;
-  for (auto category : silicon_categories)
-    if (silicon == "all" || silicon == silicon_name(category)) categories.push_back(category);
-  if (categories.empty())
+  if (silicon != "all" && silicon != "match")
   {
-    Error(caller, "silicon_category must be all, inclusive, match, unmatch, or mix");
+    Error(caller, "Only silicon-matched candidates are supported");
     return;
   }
+  const std::vector<SiliconCategory> categories{SiliconCategory::Match};
   const auto bins = pt_binning(caller, pt_min, pt_max, min_entries);
   if (!bins.bins) return;
   const TString dataset = input_directory(input);
   const auto requested = read_run_list(caller, run_list, dataset);
   if (requested.empty()) return;
   TString folder = output_dir ? TString(output_dir) : analysis_directory(dataset, "fit") + "/inclusive";
-  if (!output_dir && silicon != "all") folder += "/" + silicon;
   if ((choice == "both" || choice == "Kshort") &&
       !fit_inclusive_channel(dataset, folder, true, requested, bins, min_entries, bc_zero_only, categories)) return;
   if (choice == "both" || choice == "Lambda0")

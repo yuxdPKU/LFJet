@@ -14,7 +14,7 @@ PLAN={node:pair[0] for node,pair in ROSTER.items()}
 host=socket.gethostname().split('.')[0]
 s,FIRST=ROSTER[host]
 out=BASE/s
-job=P/'myCondor_run29.job'
+job=C/'run29.job'
 D=json.loads((C/'code.json').read_text())
 code=D['code_digest']
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -32,7 +32,7 @@ def active():
  if s=='Jet20GeV' and (C/'receipts/jet20_routing/proposed.json').exists():
   from jet20_routing import menu
   return {i:(int(cl),proc,state)for i,(site,cl,proc,state,starts) in menu().items()}
- text=cmd(['condor_q','xyu3','-constraint',f'LFJetCampaign=="LFJet-pp-run29" && LFJetSample=="{s}"','-af','ClusterId','ProcId','JobStatus','LFJetSample','LFJetSegment','LFJetCode'],55)
+ text=cmd(['condor_q','xyu3','-constraint',f'LFJetCampaign=="LFJet-pp-run29-ppg16v1" && LFJetSample=="{s}"','-af','ClusterId','ProcId','JobStatus','LFJetSample','LFJetSegment','LFJetCode'],55)
  a={}
  for row in text.splitlines():
   cl,proc,state,name,i,digest=row.split()
@@ -70,7 +70,7 @@ def completion_evidence(start):
  cl=record['reply'].split('.')[0]
  need(cl.isdecimal(),cl)
  fields=['ClusterId','ProcId','LFJetSegment','JobStatus','ExitBySignal','ExitCode','LFJetCode','LFJetSample']
- lines=cmd(['condor_history',cl,'-constraint','Owner=="xyu3" && LFJetCampaign=="LFJet-pp-run29"','-limit','5000','-af',*fields],120)
+ lines=cmd(['condor_history',cl,'-constraint','Owner=="xyu3" && LFJetCampaign=="LFJet-pp-run29-ppg16v1"','-limit','5000','-af',*fields],120)
  ok=set()
  for line in lines.splitlines():
   cluster,j,i,stat,signal,exitcode,build,sample=line.split()
@@ -133,7 +133,7 @@ def commit(start,dry=False):
  need(not (receipt/'request.json').exists(),'Unconfirmed request. Check history before any retry.')
  current=active();done=files()
  need(not set(ids).intersection(done|set(current)),'range already started')
- need(not cmd(['condor_history','-constraint',f'Owner=="xyu3" && LFJetCampaign=="LFJet-pp-run29" && LFJetSample=="{s}" && LFJetCode=="{code}" && LFJetSegment>={start} && LFJetSegment<{start+5000}','-limit','1','-af','ClusterId'],75).strip(),'history overlaps')
+ need(not cmd(['condor_history','-constraint',f'Owner=="xyu3" && LFJetCampaign=="LFJet-pp-run29-ppg16v1" && LFJetSample=="{s}" && LFJetCode=="{code}" && LFJetSegment>={start} && LFJetSegment<{start+5000}','-limit','1','-af','ClusterId'],75).strip(),'history overlaps')
  args=['condor_submit','-single-cluster','-maxjobs','5000','-batch-name',label]
  rest=[f'sample={s}',f'optionsFile={tab}',f'submitNode={host}',f'codeDigest={code}',str(job)]
  with tempfile.TemporaryDirectory(prefix='lfjet29-')as td:
@@ -143,7 +143,7 @@ def commit(start,dry=False):
   ads=f.read_text()
   submitC=Path('/sphenix/user/xyu3/LFJet/MC/pp_sim_run29_condor')
   need(C.samefile(submitC),'unexpected control directory')
-  for note in (str(submitC/'run_segment.py'),str(submitC/'macro'),code,'LFJet-pp-run29',str(BASE)):
+  for note in (str(submitC/'run_segment.py'),str(submitC/'macro'),code,'LFJet-pp-run29-ppg16v1',str(BASE)):
    need(note in ads,note)
   need(ads.count('--hittruth ')==5000 and ads.count('--trkr ')==5000,'missing hit input')
  proof=dict(host=host,label=label,code=code,sha256=sha(tab),job=sha(job),first=start,n=5000)

@@ -129,6 +129,10 @@ Bins read_extra_bins(const Path &path, bool fits)
     const auto &jet = row.at("jet");
     const auto &name = row.at("species");
     if (!accepted_scope(region, jet)) continue;
+    // Correct measured yields only to the same mother eta range.
+    if(!fits && row.count("neff_A") && region=="Inclusive"){
+      row["T"]=row.at("A");row["neff_T"]=row.at("neff_A");
+    }
     if (std::find(species.begin(), species.end(), name) == species.end())
       throw std::invalid_argument("Unsupported V0 species in " + path.string());
     const auto bin = check_bin(row, fits ? "pt_low" : "low", fits ? "pt_high" : "high", path);

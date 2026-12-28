@@ -11,7 +11,7 @@ const Fields species_names{"Kshort","Lambda","LambdaBar"};
 const Fields regions{"JC","PC+","PC-","PC"};
 const Fields jets{"pt5_inf","pt5_10","pt10_inf"};
 const Fields metrics = split_fields("T Covered A Pair M K F Same R XiCharged XiNeutral Other Unknown "
-                                    "T_XiCharged T_XiNeutral T_Other T_Unknown",' ');
+                                    "T_XiCharged T_XiNeutral T_Other T_Unknown R_z_feed_in Xi_z_feed_in",' ');
 const auto &edges = lambda_ks_jet::v0_pt_edges;
 
 struct Sum
@@ -52,31 +52,43 @@ Row measures(const Sums &sums,Row row)
     n[k]=sum.w;
     row[k]=number(sum.w);
     row["sumw2_"+k]=number(sum.w2);
-    if (k=="T" || k=="R") row["neff_"+k]=number(divide(sum.w*sum.w,sum.w2));
+    if (k=="T" || k=="A" || k=="R") row["neff_"+k]=number(divide(sum.w*sum.w,sum.w2));
   }
   const auto efficiency = [&](const string &label,const string &num,const string &den) {
     if (n.at(num)>n.at(den)+1e-9) throw std::runtime_error("Non-nested counts: "+key+num+"/"+den);
     row[label]=number(divide(n.at(num),n.at(den)));
   };
   efficiency("acceptance","A","T");
-  efficiency("tracking","M","A");
-  // K includes BC0, both silicon requirements and matched KFParticle selection.
-  efficiency("selection","K","M");
-  efficiency("inside_efficiency","K","T");
+  // The all-eta mother denominator T is only for acceptance and total
+  // efficiency. Fiducial corrections keep A as their target population.
+  const double a=n["A"], pair=n["Pair"], overlap=n["M"];
+  if (pair>a+1.e-9 || overlap>std::min(a,pair)+1.e-9)
+    throw std::runtime_error("Inconsistent pair or overlap count: "+key);
+  const double tr=divide(pair,a);
+  row["tracking"]=number(tr);
+  const auto sumw2=[&](const string& k) {
+    const auto it=sums.find(key+k);
+    return it==sums.end()?0.:it->second.w2;
+  };
+  const double var=sumw2("Pair")+tr*tr*sumw2("A")-2.*tr*sumw2("M");
+  row["tracking_error"]=number(a>0 ? std::sqrt(std::max(0.,var))/a : NAN);
+  efficiency("selection","F","Pair");
+  if (a>0 && pair>0 && n["T"]>0 &&
+      std::abs(a/n["T"]*tr*(n["F"]/pair)-n["F"]/n["T"])>1.e-12)
+    throw std::runtime_error("Efficiency product mismatch: "+key);
   efficiency("efficiency","F","T");
-  efficiency("same_efficiency","Same","T");
+  efficiency("same_efficiency","Same","A");
   efficiency("purity_bin","Same","R");
-  efficiency("coverage","Covered","T");
+  efficiency("coverage","Covered","A");
 
   const double xi=n["XiCharged"]+n["XiNeutral"], xi_t=n["T_XiCharged"]+n["T_XiNeutral"];
   const double total=n["R"]+xi, other=n["Other"]+n["Unknown"];
-  row["xi_truth_fraction"]=number(divide(xi_t,n["T"]+xi_t));
+  row["xi_truth_fraction"]=number(divide(xi_t,a+xi_t));
   row["primary_fraction"]=number(divide(n["R"],total));
   row["xi_fraction"]=number(divide(xi,total));
   row["unresolved_fraction"]=number(divide(other,total+other));
-  row["primary_bin_factor"]=number(n["T"]>0 ? divide(n["T"],n["R"]) : NAN);
-  row["correction"]=number(n["T"]>0 && n["R"]>0 ? divide(n["T"],total) : NAN);
-  row["outside_acceptance"]=number(n["F"]-n["K"]);
+  row["primary_bin_factor"]=number(a>0 ? divide(a,n["R"]) : NAN);
+  row["correction"]=number(a>0 && n["R"]>0 ? divide(a,total) : NAN);
   row["feed_in"]=number(n["R"]-n["Same"]);
   return row;
 }
@@ -235,10 +247,10 @@ void summarize(const fs::path &dir,const Raw &raw,const Samples &config,const st
     if (std::find(names.begin(),names.end(),key)==names.end()) names.push_back(key);
   write_csv((dir/"bins.csv").string(),names,bins);
   write_csv((dir/"factors.csv").string(),columns("T R XiCharged XiNeutral Other Unknown correction neff_T neff_R primary_bin_factor primary_fraction xi_fraction unresolved_fraction"),factors);
-  write_csv((dir/"geometric_acceptance.csv").string(),columns("T A acceptance F outside_acceptance"),bins);
-  write_csv((dir/"tracking_efficiency.csv").string(),columns("T Covered coverage Pair A M tracking"),bins);
-  write_csv((dir/"selection_efficiency.csv").string(),columns("T M K F R Same selection inside_efficiency efficiency same_efficiency purity_bin feed_in"),bins);
-  write_csv((dir/"feed_down.csv").string(),columns("T T_XiCharged T_XiNeutral T_Other T_Unknown R XiCharged XiNeutral Other Unknown xi_truth_fraction xi_fraction primary_fraction unresolved_fraction"),bins);
+  write_csv((dir/"geometric_acceptance.csv").string(),columns("T A acceptance"),bins);
+  write_csv((dir/"tracking_efficiency.csv").string(),columns("T Covered coverage Pair A tracking tracking_error"),bins);
+  write_csv((dir/"selection_efficiency.csv").string(),columns("T A Pair F R Same selection efficiency same_efficiency purity_bin feed_in"),bins);
+  write_csv((dir/"feed_down.csv").string(),columns("A T_XiCharged T_XiNeutral T_Other T_Unknown R XiCharged XiNeutral Other Unknown xi_truth_fraction xi_fraction primary_fraction unresolved_fraction"),bins);
   write_csv((dir/"closure.csv").string(),columns("truth corrected closure status"),checks);
 }
 }

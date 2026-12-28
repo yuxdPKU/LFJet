@@ -1,0 +1,252 @@
+JOB merge_MB_vertex_qa merge.sub
+VARS merge_MB_vertex_qa sample="MB" channel="vertex_qa" tag="full_40000"
+JOB merge_MB_jet_reco merge.sub
+VARS merge_MB_jet_reco sample="MB" channel="jet_reco" tag="full_40000"
+JOB merge_MB_mctruth merge.sub
+VARS merge_MB_mctruth sample="MB" channel="mctruth" tag="full_40000"
+JOB merge_MB_mc_track_match merge.sub
+VARS merge_MB_mc_track_match sample="MB" channel="mc_track_match" tag="full_40000"
+JOB merge_MB_pipi_reco merge.sub
+VARS merge_MB_pipi_reco sample="MB" channel="pipi_reco" tag="full_40000"
+JOB merge_MB_ppi_reco merge.sub
+VARS merge_MB_ppi_reco sample="MB" channel="ppi_reco" tag="full_40000"
+JOB merge_MB_pipi_likesign_reco merge.sub
+VARS merge_MB_pipi_likesign_reco sample="MB" channel="pipi_likesign_reco" tag="full_40000"
+JOB merge_MB_ppi_likesign_reco merge.sub
+VARS merge_MB_ppi_likesign_reco sample="MB" channel="ppi_likesign_reco" tag="full_40000"
+JOB match_MB_0 match.sub
+VARS match_MB_0 sample="MB" first="0"
+JOB match_MB_500 match.sub
+VARS match_MB_500 sample="MB" first="500"
+JOB match_MB_1000 match.sub
+VARS match_MB_1000 sample="MB" first="1000"
+JOB match_MB_1500 match.sub
+VARS match_MB_1500 sample="MB" first="1500"
+JOB match_MB_2000 match.sub
+VARS match_MB_2000 sample="MB" first="2000"
+JOB match_MB_2500 match.sub
+VARS match_MB_2500 sample="MB" first="2500"
+JOB match_MB_3000 match.sub
+VARS match_MB_3000 sample="MB" first="3000"
+JOB match_MB_3500 match.sub
+VARS match_MB_3500 sample="MB" first="3500"
+JOB match_MB_4000 match.sub
+VARS match_MB_4000 sample="MB" first="4000"
+JOB match_MB_4500 match.sub
+VARS match_MB_4500 sample="MB" first="4500"
+JOB match_MB_5000 match.sub
+VARS match_MB_5000 sample="MB" first="5000"
+JOB match_MB_5500 match.sub
+VARS match_MB_5500 sample="MB" first="5500"
+JOB match_MB_6000 match.sub
+VARS match_MB_6000 sample="MB" first="6000"
+JOB match_MB_6500 match.sub
+VARS match_MB_6500 sample="MB" first="6500"
+JOB match_MB_7000 match.sub
+VARS match_MB_7000 sample="MB" first="7000"
+JOB match_MB_7500 match.sub
+VARS match_MB_7500 sample="MB" first="7500"
+JOB match_MB_8000 match.sub
+VARS match_MB_8000 sample="MB" first="8000"
+JOB match_MB_8500 match.sub
+VARS match_MB_8500 sample="MB" first="8500"
+JOB match_MB_9000 match.sub
+VARS match_MB_9000 sample="MB" first="9000"
+JOB match_MB_9500 match.sub
+VARS match_MB_9500 sample="MB" first="9500"
+JOB merge_Jet10GeV_vertex_qa merge.sub
+VARS merge_Jet10GeV_vertex_qa sample="Jet10GeV" channel="vertex_qa" tag="full_40000"
+JOB merge_Jet10GeV_jet_reco merge.sub
+VARS merge_Jet10GeV_jet_reco sample="Jet10GeV" channel="jet_reco" tag="full_40000"
+JOB merge_Jet10GeV_mctruth merge.sub
+VARS merge_Jet10GeV_mctruth sample="Jet10GeV" channel="mctruth" tag="full_40000"
+JOB merge_Jet10GeV_mc_track_match merge.sub
+VARS merge_Jet10GeV_mc_track_match sample="Jet10GeV" channel="mc_track_match" tag="full_40000"
+JOB merge_Jet10GeV_pipi_reco merge.sub
+VARS merge_Jet10GeV_pipi_reco sample="Jet10GeV" channel="pipi_reco" tag="full_40000"
+JOB merge_Jet10GeV_ppi_reco merge.sub
+VARS merge_Jet10GeV_ppi_reco sample="Jet10GeV" channel="ppi_reco" tag="full_40000"
+JOB merge_Jet10GeV_pipi_likesign_reco merge.sub
+VARS merge_Jet10GeV_pipi_likesign_reco sample="Jet10GeV" channel="pipi_likesign_reco" tag="full_40000"
+JOB merge_Jet10GeV_ppi_likesign_reco merge.sub
+VARS merge_Jet10GeV_ppi_likesign_reco sample="Jet10GeV" channel="ppi_likesign_reco" tag="full_40000"
+JOB match_Jet10GeV_0 match.sub
+VARS match_Jet10GeV_0 sample="Jet10GeV" first="0"
+JOB match_Jet10GeV_500 match.sub
+VARS match_Jet10GeV_500 sample="Jet10GeV" first="500"
+JOB match_Jet10GeV_1000 match.sub
+VARS match_Jet10GeV_1000 sample="Jet10GeV" first="1000"
+JOB match_Jet10GeV_1500 match.sub
+VARS match_Jet10GeV_1500 sample="Jet10GeV" first="1500"
+JOB match_Jet10GeV_2000 match.sub
+VARS match_Jet10GeV_2000 sample="Jet10GeV" first="2000"
+JOB match_Jet10GeV_2500 match.sub
+VARS match_Jet10GeV_2500 sample="Jet10GeV" first="2500"
+JOB match_Jet10GeV_3000 match.sub
+VARS match_Jet10GeV_3000 sample="Jet10GeV" first="3000"
+JOB match_Jet10GeV_3500 match.sub
+VARS match_Jet10GeV_3500 sample="Jet10GeV" first="3500"
+JOB match_Jet10GeV_4000 match.sub
+VARS match_Jet10GeV_4000 sample="Jet10GeV" first="4000"
+JOB match_Jet10GeV_4500 match.sub
+VARS match_Jet10GeV_4500 sample="Jet10GeV" first="4500"
+JOB match_Jet10GeV_5000 match.sub
+VARS match_Jet10GeV_5000 sample="Jet10GeV" first="5000"
+JOB match_Jet10GeV_5500 match.sub
+VARS match_Jet10GeV_5500 sample="Jet10GeV" first="5500"
+JOB match_Jet10GeV_6000 match.sub
+VARS match_Jet10GeV_6000 sample="Jet10GeV" first="6000"
+JOB match_Jet10GeV_6500 match.sub
+VARS match_Jet10GeV_6500 sample="Jet10GeV" first="6500"
+JOB match_Jet10GeV_7000 match.sub
+VARS match_Jet10GeV_7000 sample="Jet10GeV" first="7000"
+JOB match_Jet10GeV_7500 match.sub
+VARS match_Jet10GeV_7500 sample="Jet10GeV" first="7500"
+JOB match_Jet10GeV_8000 match.sub
+VARS match_Jet10GeV_8000 sample="Jet10GeV" first="8000"
+JOB match_Jet10GeV_8500 match.sub
+VARS match_Jet10GeV_8500 sample="Jet10GeV" first="8500"
+JOB match_Jet10GeV_9000 match.sub
+VARS match_Jet10GeV_9000 sample="Jet10GeV" first="9000"
+JOB match_Jet10GeV_9500 match.sub
+VARS match_Jet10GeV_9500 sample="Jet10GeV" first="9500"
+JOB merge_Jet12GeV_vertex_qa merge.sub
+VARS merge_Jet12GeV_vertex_qa sample="Jet12GeV" channel="vertex_qa" tag="full_40000"
+JOB merge_Jet12GeV_jet_reco merge.sub
+VARS merge_Jet12GeV_jet_reco sample="Jet12GeV" channel="jet_reco" tag="full_40000"
+JOB merge_Jet12GeV_mctruth merge.sub
+VARS merge_Jet12GeV_mctruth sample="Jet12GeV" channel="mctruth" tag="full_40000"
+JOB merge_Jet12GeV_mc_track_match merge.sub
+VARS merge_Jet12GeV_mc_track_match sample="Jet12GeV" channel="mc_track_match" tag="full_40000"
+JOB merge_Jet12GeV_pipi_reco merge.sub
+VARS merge_Jet12GeV_pipi_reco sample="Jet12GeV" channel="pipi_reco" tag="full_40000"
+JOB merge_Jet12GeV_ppi_reco merge.sub
+VARS merge_Jet12GeV_ppi_reco sample="Jet12GeV" channel="ppi_reco" tag="full_40000"
+JOB merge_Jet12GeV_pipi_likesign_reco merge.sub
+VARS merge_Jet12GeV_pipi_likesign_reco sample="Jet12GeV" channel="pipi_likesign_reco" tag="full_40000"
+JOB merge_Jet12GeV_ppi_likesign_reco merge.sub
+VARS merge_Jet12GeV_ppi_likesign_reco sample="Jet12GeV" channel="ppi_likesign_reco" tag="full_40000"
+JOB match_Jet12GeV_0 match.sub
+VARS match_Jet12GeV_0 sample="Jet12GeV" first="0"
+JOB match_Jet12GeV_500 match.sub
+VARS match_Jet12GeV_500 sample="Jet12GeV" first="500"
+JOB match_Jet12GeV_1000 match.sub
+VARS match_Jet12GeV_1000 sample="Jet12GeV" first="1000"
+JOB match_Jet12GeV_1500 match.sub
+VARS match_Jet12GeV_1500 sample="Jet12GeV" first="1500"
+JOB match_Jet12GeV_2000 match.sub
+VARS match_Jet12GeV_2000 sample="Jet12GeV" first="2000"
+JOB match_Jet12GeV_2500 match.sub
+VARS match_Jet12GeV_2500 sample="Jet12GeV" first="2500"
+JOB match_Jet12GeV_3000 match.sub
+VARS match_Jet12GeV_3000 sample="Jet12GeV" first="3000"
+JOB match_Jet12GeV_3500 match.sub
+VARS match_Jet12GeV_3500 sample="Jet12GeV" first="3500"
+JOB match_Jet12GeV_4000 match.sub
+VARS match_Jet12GeV_4000 sample="Jet12GeV" first="4000"
+JOB match_Jet12GeV_4500 match.sub
+VARS match_Jet12GeV_4500 sample="Jet12GeV" first="4500"
+JOB match_Jet12GeV_5000 match.sub
+VARS match_Jet12GeV_5000 sample="Jet12GeV" first="5000"
+JOB match_Jet12GeV_5500 match.sub
+VARS match_Jet12GeV_5500 sample="Jet12GeV" first="5500"
+JOB match_Jet12GeV_6000 match.sub
+VARS match_Jet12GeV_6000 sample="Jet12GeV" first="6000"
+JOB match_Jet12GeV_6500 match.sub
+VARS match_Jet12GeV_6500 sample="Jet12GeV" first="6500"
+JOB match_Jet12GeV_7000 match.sub
+VARS match_Jet12GeV_7000 sample="Jet12GeV" first="7000"
+JOB match_Jet12GeV_7500 match.sub
+VARS match_Jet12GeV_7500 sample="Jet12GeV" first="7500"
+JOB match_Jet12GeV_8000 match.sub
+VARS match_Jet12GeV_8000 sample="Jet12GeV" first="8000"
+JOB match_Jet12GeV_8500 match.sub
+VARS match_Jet12GeV_8500 sample="Jet12GeV" first="8500"
+JOB match_Jet12GeV_9000 match.sub
+VARS match_Jet12GeV_9000 sample="Jet12GeV" first="9000"
+JOB match_Jet12GeV_9500 match.sub
+VARS match_Jet12GeV_9500 sample="Jet12GeV" first="9500"
+JOB merge_Jet20GeV_vertex_qa merge.sub
+VARS merge_Jet20GeV_vertex_qa sample="Jet20GeV" channel="vertex_qa" tag="full_40000"
+JOB merge_Jet20GeV_jet_reco merge.sub
+VARS merge_Jet20GeV_jet_reco sample="Jet20GeV" channel="jet_reco" tag="full_40000"
+JOB merge_Jet20GeV_mctruth merge.sub
+VARS merge_Jet20GeV_mctruth sample="Jet20GeV" channel="mctruth" tag="full_40000"
+JOB merge_Jet20GeV_mc_track_match merge.sub
+VARS merge_Jet20GeV_mc_track_match sample="Jet20GeV" channel="mc_track_match" tag="full_40000"
+JOB merge_Jet20GeV_pipi_reco merge.sub
+VARS merge_Jet20GeV_pipi_reco sample="Jet20GeV" channel="pipi_reco" tag="full_40000"
+JOB merge_Jet20GeV_ppi_reco merge.sub
+VARS merge_Jet20GeV_ppi_reco sample="Jet20GeV" channel="ppi_reco" tag="full_40000"
+JOB merge_Jet20GeV_pipi_likesign_reco merge.sub
+VARS merge_Jet20GeV_pipi_likesign_reco sample="Jet20GeV" channel="pipi_likesign_reco" tag="full_40000"
+JOB merge_Jet20GeV_ppi_likesign_reco merge.sub
+VARS merge_Jet20GeV_ppi_likesign_reco sample="Jet20GeV" channel="ppi_likesign_reco" tag="full_40000"
+JOB match_Jet20GeV_0 match.sub
+VARS match_Jet20GeV_0 sample="Jet20GeV" first="0"
+JOB match_Jet20GeV_500 match.sub
+VARS match_Jet20GeV_500 sample="Jet20GeV" first="500"
+JOB match_Jet20GeV_1000 match.sub
+VARS match_Jet20GeV_1000 sample="Jet20GeV" first="1000"
+JOB match_Jet20GeV_1500 match.sub
+VARS match_Jet20GeV_1500 sample="Jet20GeV" first="1500"
+JOB match_Jet20GeV_2000 match.sub
+VARS match_Jet20GeV_2000 sample="Jet20GeV" first="2000"
+JOB match_Jet20GeV_2500 match.sub
+VARS match_Jet20GeV_2500 sample="Jet20GeV" first="2500"
+JOB match_Jet20GeV_3000 match.sub
+VARS match_Jet20GeV_3000 sample="Jet20GeV" first="3000"
+JOB match_Jet20GeV_3500 match.sub
+VARS match_Jet20GeV_3500 sample="Jet20GeV" first="3500"
+JOB match_Jet20GeV_4000 match.sub
+VARS match_Jet20GeV_4000 sample="Jet20GeV" first="4000"
+JOB match_Jet20GeV_4500 match.sub
+VARS match_Jet20GeV_4500 sample="Jet20GeV" first="4500"
+JOB match_Jet20GeV_5000 match.sub
+VARS match_Jet20GeV_5000 sample="Jet20GeV" first="5000"
+JOB match_Jet20GeV_5500 match.sub
+VARS match_Jet20GeV_5500 sample="Jet20GeV" first="5500"
+JOB match_Jet20GeV_6000 match.sub
+VARS match_Jet20GeV_6000 sample="Jet20GeV" first="6000"
+JOB match_Jet20GeV_6500 match.sub
+VARS match_Jet20GeV_6500 sample="Jet20GeV" first="6500"
+JOB match_Jet20GeV_7000 match.sub
+VARS match_Jet20GeV_7000 sample="Jet20GeV" first="7000"
+JOB match_Jet20GeV_7500 match.sub
+VARS match_Jet20GeV_7500 sample="Jet20GeV" first="7500"
+JOB match_Jet20GeV_8000 match.sub
+VARS match_Jet20GeV_8000 sample="Jet20GeV" first="8000"
+JOB match_Jet20GeV_8500 match.sub
+VARS match_Jet20GeV_8500 sample="Jet20GeV" first="8500"
+JOB match_Jet20GeV_9000 match.sub
+VARS match_Jet20GeV_9000 sample="Jet20GeV" first="9000"
+JOB match_Jet20GeV_9500 match.sub
+VARS match_Jet20GeV_9500 sample="Jet20GeV" first="9500"
+JOB index_MB stage.sub
+VARS index_MB sample="MB" phase="index"
+JOB verify_MB stage.sub
+VARS verify_MB sample="MB" phase="verify"
+PARENT index_MB CHILD merge_MB_vertex_qa merge_MB_jet_reco merge_MB_mctruth merge_MB_mc_track_match merge_MB_pipi_reco merge_MB_ppi_reco merge_MB_pipi_likesign_reco merge_MB_ppi_likesign_reco
+PARENT merge_MB_vertex_qa merge_MB_jet_reco merge_MB_mctruth merge_MB_mc_track_match merge_MB_pipi_reco merge_MB_ppi_reco merge_MB_pipi_likesign_reco merge_MB_ppi_likesign_reco CHILD verify_MB
+PARENT verify_MB CHILD match_MB_0 match_MB_500 match_MB_1000 match_MB_1500 match_MB_2000 match_MB_2500 match_MB_3000 match_MB_3500 match_MB_4000 match_MB_4500 match_MB_5000 match_MB_5500 match_MB_6000 match_MB_6500 match_MB_7000 match_MB_7500 match_MB_8000 match_MB_8500 match_MB_9000 match_MB_9500
+JOB index_Jet10GeV stage.sub
+VARS index_Jet10GeV sample="Jet10GeV" phase="index"
+JOB verify_Jet10GeV stage.sub
+VARS verify_Jet10GeV sample="Jet10GeV" phase="verify"
+PARENT index_Jet10GeV CHILD merge_Jet10GeV_vertex_qa merge_Jet10GeV_jet_reco merge_Jet10GeV_mctruth merge_Jet10GeV_mc_track_match merge_Jet10GeV_pipi_reco merge_Jet10GeV_ppi_reco merge_Jet10GeV_pipi_likesign_reco merge_Jet10GeV_ppi_likesign_reco
+PARENT merge_Jet10GeV_vertex_qa merge_Jet10GeV_jet_reco merge_Jet10GeV_mctruth merge_Jet10GeV_mc_track_match merge_Jet10GeV_pipi_reco merge_Jet10GeV_ppi_reco merge_Jet10GeV_pipi_likesign_reco merge_Jet10GeV_ppi_likesign_reco CHILD verify_Jet10GeV
+PARENT verify_Jet10GeV CHILD match_Jet10GeV_0 match_Jet10GeV_500 match_Jet10GeV_1000 match_Jet10GeV_1500 match_Jet10GeV_2000 match_Jet10GeV_2500 match_Jet10GeV_3000 match_Jet10GeV_3500 match_Jet10GeV_4000 match_Jet10GeV_4500 match_Jet10GeV_5000 match_Jet10GeV_5500 match_Jet10GeV_6000 match_Jet10GeV_6500 match_Jet10GeV_7000 match_Jet10GeV_7500 match_Jet10GeV_8000 match_Jet10GeV_8500 match_Jet10GeV_9000 match_Jet10GeV_9500
+JOB index_Jet12GeV stage.sub
+VARS index_Jet12GeV sample="Jet12GeV" phase="index"
+JOB verify_Jet12GeV stage.sub
+VARS verify_Jet12GeV sample="Jet12GeV" phase="verify"
+PARENT index_Jet12GeV CHILD merge_Jet12GeV_vertex_qa merge_Jet12GeV_jet_reco merge_Jet12GeV_mctruth merge_Jet12GeV_mc_track_match merge_Jet12GeV_pipi_reco merge_Jet12GeV_ppi_reco merge_Jet12GeV_pipi_likesign_reco merge_Jet12GeV_ppi_likesign_reco
+PARENT merge_Jet12GeV_vertex_qa merge_Jet12GeV_jet_reco merge_Jet12GeV_mctruth merge_Jet12GeV_mc_track_match merge_Jet12GeV_pipi_reco merge_Jet12GeV_ppi_reco merge_Jet12GeV_pipi_likesign_reco merge_Jet12GeV_ppi_likesign_reco CHILD verify_Jet12GeV
+PARENT verify_Jet12GeV CHILD match_Jet12GeV_0 match_Jet12GeV_500 match_Jet12GeV_1000 match_Jet12GeV_1500 match_Jet12GeV_2000 match_Jet12GeV_2500 match_Jet12GeV_3000 match_Jet12GeV_3500 match_Jet12GeV_4000 match_Jet12GeV_4500 match_Jet12GeV_5000 match_Jet12GeV_5500 match_Jet12GeV_6000 match_Jet12GeV_6500 match_Jet12GeV_7000 match_Jet12GeV_7500 match_Jet12GeV_8000 match_Jet12GeV_8500 match_Jet12GeV_9000 match_Jet12GeV_9500
+JOB index_Jet20GeV stage.sub
+VARS index_Jet20GeV sample="Jet20GeV" phase="index"
+JOB verify_Jet20GeV stage.sub
+VARS verify_Jet20GeV sample="Jet20GeV" phase="verify"
+PARENT index_Jet20GeV CHILD merge_Jet20GeV_vertex_qa merge_Jet20GeV_jet_reco merge_Jet20GeV_mctruth merge_Jet20GeV_mc_track_match merge_Jet20GeV_pipi_reco merge_Jet20GeV_ppi_reco merge_Jet20GeV_pipi_likesign_reco merge_Jet20GeV_ppi_likesign_reco
+PARENT merge_Jet20GeV_vertex_qa merge_Jet20GeV_jet_reco merge_Jet20GeV_mctruth merge_Jet20GeV_mc_track_match merge_Jet20GeV_pipi_reco merge_Jet20GeV_ppi_reco merge_Jet20GeV_pipi_likesign_reco merge_Jet20GeV_ppi_likesign_reco CHILD verify_Jet20GeV
+PARENT verify_Jet20GeV CHILD match_Jet20GeV_0 match_Jet20GeV_500 match_Jet20GeV_1000 match_Jet20GeV_1500 match_Jet20GeV_2000 match_Jet20GeV_2500 match_Jet20GeV_3000 match_Jet20GeV_3500 match_Jet20GeV_4000 match_Jet20GeV_4500 match_Jet20GeV_5000 match_Jet20GeV_5500 match_Jet20GeV_6000 match_Jet20GeV_6500 match_Jet20GeV_7000 match_Jet20GeV_7500 match_Jet20GeV_8000 match_Jet20GeV_8500 match_Jet20GeV_9000 match_Jet20GeV_9500
