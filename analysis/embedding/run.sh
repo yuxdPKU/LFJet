@@ -8,7 +8,7 @@ umask 077
 source /opt/sphenix/core/bin/sphenix_setup.sh -n "${LF_RELEASE:-new}" >/dev/null
 ulimit -c 0
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-export LF_ROOTS="${LF_ROOTS:-$src/../out/embedding/inputs_20270101}"
+export LF_ROOTS="${LF_ROOTS:-/sphenix/u/xyu3/hftg01/LFJet/embedding/phase2_analysis_20270101/root}"
 export LF_FITS="${LF_FITS:-$src/../out/data/run3pp_ana591_track50_20261227/run3pp/ratio}"
 out="${LF_OUTPUT:-$src/../out/embedding/jet_pt_root_20270101}"
 mkdir -p "$(dirname "$out")"

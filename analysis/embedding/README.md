@@ -12,27 +12,25 @@ The wrapper uses guard.py with a 900-second deadline. It sets up the sPHENIX rel
 
 | Variable | Default |
 |---|---|
-| LF_ROOTS | analysis/out/embedding/inputs_20270101, directly containing 94 responses_*.root files |
+| LF_ROOTS | /sphenix/u/xyu3/hftg01/LFJet/embedding/phase2_analysis_20270101/root, directly containing 94 responses_*.root files |
 | LF_FITS | analysis/out/data/run3pp_ana591_track50_20261227/run3pp/ratio |
 | LF_OUTPUT | analysis/out/embedding/jet_pt_root_20270101 |
 | LF_EXPORT_CSV | Unset. Set to 1 only for optional values and differences exports. |
 
-Overrides for paths should be absolute. A fresh checkout needs access to the input datasets. Only the data error comparison uses five external 110-run fit tables at jet_pt_<bin>/R04/in_jet/yield_comparison.csv. The embedding calculation does not read blocks.csv.gz, per-run CSVs, pilot CSVs or previous efficiency results. The original TG01 formal-only trees require the one-time upgrade below.
+Overrides for paths should be absolute. A fresh checkout needs access to the input datasets. Only the data error comparison uses five external 110-run fit tables at jet_pt_<bin>/R04/in_jet/yield_comparison.csv. The embedding calculation does not read blocks.csv.gz, per-run CSVs, pilot CSVs or previous efficiency results. The TG01 files already include pilot and weights. The old GPFS path is a compatibility link only.
 
 ## Generation rules
 
-One run produces one responses_<run>.root, with all five jet intervals in one file. Never write separate high-jet files. Keep all valid trials including misses. Use the same configured releases, definitions and run roster as the frozen campaign. Use a fresh destination for changed inputs. Generated files belong under analysis/out/embedding and are ignored by Git.
+One run produces one responses_<run>.root, with all five jet intervals in one file. Never write separate high-jet files. Keep all valid trials including misses. Use the same configured releases, definitions and run roster as the frozen campaign. Use a fresh destination for changed inputs. Store per-run inputs on TG01. Store derived plots and efficiency summaries under analysis/out/embedding. Neither dataset belongs in Git.
 
-Run the following only when rebuilding inputs. Choose one route. Use the first for direct production-unit merging and the second to upgrade the existing 94 single-tree files. The optional --run 80893 selects a smoke test. The default builds all runs.
+Run the following only when rebuilding inputs. Choose one route. Rebuild directly from production units into a fresh TG01 directory. The historical --from-root option is for single-tree inputs only. Do not run it on the current three-tree files. The optional --run 80893 selects a smoke test. The default builds all runs.
 
 ```bash
 source /opt/sphenix/core/bin/sphenix_setup.sh -n new
 export D=/sphenix/u/xyu3/hftg01/LFJet/embedding
 src="$PWD/analysis/embedding"
-dest="$PWD/analysis/out/embedding"
+dest="$D/phase2_analysis_20270101"
 python3 "$src/guard.py" 43200 python3 -B "$src/merge.py" --output "$dest/direct_rebuild"
-# Alternative using the archived formal trees and manifest
-python3 "$src/guard.py" 3600 python3 -B "$src/merge.py" --from-root "$D/phase2_analysis_20270101/root" --output "$dest/upgraded_inputs"
 ```
 
 merge.py reads frozen jobs, host manifests and completed response units from lfp2_20261231_r1 and lfp2_20261231_gt20jc under D for a direct rebuild. Both routes use jc1280_20261231_v1 for pilot truth, response and pool records and analysis/out/embedding/lfp2_20261231_{r1,gt20jc} for design.json and prob.json. Keep the pilot compatibility link. Each run is written to a partial file and reopened before publication. The all-run manifest records counts, sizes and SHA-256 checksums. These upstream inputs are needed only for rebuilding per-run ROOT files.
@@ -64,7 +62,7 @@ Example from the LFJet checkout in ROOT
 
 ```cpp
 TChain t("responses");
-t.Add("analysis/out/embedding/inputs_20270101/responses_*.root");
+t.Add("/sphenix/u/xyu3/hftg01/LFJet/embedding/phase2_analysis_20270101/root/responses_*.root");
 t.GetEntries("control==0");
 t.Draw("pt","control==0 && jetbin==4 && K && recobin>=1 && recobin<=8");
 ```
@@ -82,3 +80,9 @@ The 10,000 Poisson replicas use seed 20270101 and share run–segment multiplier
 - inputs.json records input checksums and sampling settings. code.sha256 identifies the analysis scripts.
 
 production_v2 contains separate production utilities. Historical scripts remain on the server under archive/embedding/legacy and are deliberately untracked. The out alias points to analysis/out/embedding. The cascade archive and other studies are independent.
+
+## Particle momentum correction
+
+After running the efficiency workflow with its default output directory, use `bash analysis/embedding/run_momentum.sh` from the LFJet checkout. See [matrix conventions and limitations](MOMENTUM.md). Keep the eight-bin full response for JC. Its column sums already include the efficiency. The current result is before secondary subtraction.
+
+[High-side feed-in](upper_guard/README.md) is a separate systematic study. The formal truth bins stop at 5 GeV/c. The three-tree inputs also retain exploratory pilot probes above 5. They are too sparse to determine the inward response alone. Keep the signed sensitivity variations outside the nominal solve. Neither the observed shift nor its conditional spread is a finalized systematic uncertainty.
