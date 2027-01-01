@@ -1,32 +1,84 @@
-# Jet-cone embedding analysis
+# LFJet jet-cone embedding
 
-Run from the LFJet checkout on SDCC with the sPHENIX CVMFS environment available.
+## Reproduce the plots on SDCC
 
-```bash
-bash analysis/embedding/run.sh
-```
-
-The command builds the full JC comparison from merged records. It does not submit jobs. The wrapper enforces a 900 s process-group limit and publishes a fresh output directory only after consistency checks. The default is `analysis/out/embedding/jet_pt_20270101/`. To reproduce without modifying an existing run, choose another unused directory.
+Start in the LFJet checkout. The default is a read-only analysis of 94 per-run ROOT files with no Condor submission. The standard working directory is /sphenix/user/xyu3/LFJet. Use a fresh output name for every replay.
 
 ```bash
-LF_OUTPUT="$PWD/analysis/out/embedding/jc_check_02" bash analysis/embedding/run.sh
+LF_OUTPUT="$PWD/analysis/out/embedding/jc_replay_01" bash analysis/embedding/run.sh
 ```
 
-## Inputs
+The wrapper uses guard.py with a 900-second deadline. It sets up the sPHENIX release, runs calculate.py (including prepare.py in memory), calls plot.py, checks the ROOT data and plots with check.py, and publishes only validated outputs. It rejects existing output paths. Tested with LF_RELEASE=new, Python, NumPy 2.5.2, uproot 5.7.5, ROOT 6.32.06 and Ghostscript. Do not use Python optimization flags that disable assertions.
 
-- LF_BLOCKS defaults to `/sphenix/u/xyu3/hftg01/LFJet/embedding/phase2_analysis_20270101/blocks.csv.gz`. This is the 94-run production plus eligible JC pilot. Keep the original row order for exact bootstrap reproducibility. The verified SHA-256 is `0149261d0a6ddc4edfb109d945b45224f1fc2a56321ca870c0e4558ad855afe6`.
-- LF_FITS defaults to `analysis/out/data/run3pp_ana591_track50_20261227/run3pp/ratio/` in this checkout. Each `jet_pt_<bin>/R04/in_jet/yield_comparison.csv` provides the 110-run raw ratio and fit uncertainty. Override either input using absolute paths. The workflow is specific to this sample and binning. The >20 jet interval has no reliable fit in the particle 1.8–2.2 bin.
-- LF_RELEASE defaults to new. The tested environment used ROOT 6.32.06, NumPy 2.5.2 and Ghostscript. PyROOT uses the active sPHENIX style or loads the repository style. The repository excludes analysis products. A fresh checkout needs access to the two external inputs above.
+| Variable | Default |
+|---|---|
+| LF_ROOTS | analysis/out/embedding/inputs_20270101, directly containing 94 responses_*.root files |
+| LF_FITS | analysis/out/data/run3pp_ana591_track50_20261227/run3pp/ratio |
+| LF_OUTPUT | analysis/out/embedding/jet_pt_root_20270101 |
+| LF_EXPORT_CSV | Unset. Set to 1 only for optional values and differences exports. |
 
-## Calculation
+Overrides for paths should be absolute. A fresh checkout needs access to the input datasets. Only the data error comparison uses five external 110-run fit tables at jet_pt_<bin>/R04/in_jet/yield_comparison.csv. The embedding calculation does not read blocks.csv.gz, per-run CSVs, pilot CSVs or previous efficiency results. The original TG01 formal-only trees require the one-time upgrade below.
 
-The jet intervals are (5,7], (7,10], (10,15], (15,20] and above 20 GeV. Each includes eight truth particle bins in 0.5–5 GeV. The pooled inverse inclusion weight wp restores the run and probe sampling mixture. Normalize each species first, then average the two baryon charges. For the short-flight plots, parent acceptance is one by construction and the pair stage includes daughter acceptance. The stages are M/T, S/M and K8/S. The total uses PK8/T with the probability of transverse flight below 4.5 cm applied once. The interpretation assumes negligible selected long-flight yield. Use no additional branching fraction in the efficiency ratio.
+## Generation rules
 
-Use 10,000 paired Poisson replicas of the original run and physical segment with seed 20270101. The precision plots add the independent data-fit and embedding errors in quadrature. The comparison to 5–7 uses 288 contrasts and a simultaneous approximate 95% threshold from the maximum absolute centered standardized bootstrap fluctuation. No systematic uncertainty, unfolding, feed-down or trigger correction enters these diagnostics.
+One run produces one responses_<run>.root, with all five jet intervals in one file. Never write separate high-jet files. Keep all valid trials including misses. Use the same configured releases, definitions and run roster as the frozen campaign. Use a fresh destination for changed inputs. Generated files belong under analysis/out/embedding and are ignored by Git.
 
-## Files
+Run the following only when rebuilding inputs. Choose one route. Use the first for direct production-unit merging and the second to upgrade the existing 94 single-tree files. The optional --run 80893 selects a smoke test. The default builds all runs.
 
-- calculate.py writes values.csv, differences.csv, points.npz and input checksums.
-- plot.py renders five numbered figures plus contrast in PNG and vector PDF, and saves ROOT canvases. The wrapper also builds JetPt.pdf and records code checksums. check.py validates output integrity and the ratio identities.
-- production_v2 contains the frozen-production builder and controller sources. Production requires separate campaign-specific inputs and authorization. Historical reference and pilot scripts are under legacy. They require their original archived test inputs. The out aliases resolve to analysis/out/embedding. Do not modify historical receipts.
-- The TG01 production directories contain host metadata, per-unit responses and reconstruction records needed by other studies. Merged blocks are sufficient for the plots alone. Preserve the separate cascade archive.
+```bash
+source /opt/sphenix/core/bin/sphenix_setup.sh -n new
+export D=/sphenix/u/xyu3/hftg01/LFJet/embedding
+src="$PWD/analysis/embedding"
+dest="$PWD/analysis/out/embedding"
+python3 "$src/guard.py" 43200 python3 -B "$src/merge.py" --output "$dest/direct_rebuild"
+# Alternative using the archived formal trees and manifest
+python3 "$src/guard.py" 3600 python3 -B "$src/merge.py" --from-root "$D/phase2_analysis_20270101/root" --output "$dest/upgraded_inputs"
+```
+
+merge.py reads frozen jobs, host manifests and completed response units from lfp2_20261231_r1 and lfp2_20261231_gt20jc under D for a direct rebuild. Both routes use jc1280_20261231_v1 for pilot truth, response and pool records and analysis/out/embedding/lfp2_20261231_{r1,gt20jc} for design.json and prob.json. Keep the pilot compatibility link. Each run is written to a partial file and reopened before publication. The all-run manifest records counts, sizes and SHA-256 checksums. These upstream inputs are needed only for rebuilding per-run ROOT files.
+
+## ROOT schema
+
+The responses TTree has the original 35 columns plus source. Each row represents one probe hypothesis evaluated in one reconstruction. A control reuses the original host and probe truth. It is not an additional injection. Use control==0 for the signal efficiency. Within the formal production the unique key is (run,event,task,control). The separate JC pilot is stored in the pilot tree only.
+
+| Fields | Meaning |
+|---|---|
+| run, event, segment, unit, slot, batch, psu | Host ID and reconstruction bookkeeping. Preserve the run and physical segment when resampling. |
+| source, jetbin, jetpt, gt10 | 0 = r1, 1 = gt20jc. Jet bins 0 through 4 are (5,7], (7,10], (10,15], (15,20], >20 GeV/c. The final bin has JC only. |
+| task, control | KS, L or AL combined with JC, PCp or PCm. Control 1 denotes the paired data-only reconstruction. |
+| pt, ptbin, eta, dr, Lxy, Pshort | Truth particle momentum, truth bin, pseudorapidity, cone-axis distance, transverse flight in cm and short-flight probability. |
+| w | Formal inverse sampling weight. The pooled pilot calculation recomputes wp in the block builder. |
+| T, M, S, K | Trial, matched daughter pair, silicon pair, selected matched candidate. K can include reconstructed guards. For central K8 require K==1 and 1<=recobin<=8. |
+| recobin, fit_mass, recopt, mass | Preferred linked candidate bin, fit-range flag, reconstructed momentum and mass. Empty numbers are NaN. A bin of -1 indicates missing or outside the stored bins. Check K for final acceptance. |
+| KFP, common, amb | Independent KFParticle kinematic reference match, common track pair and ambiguous track matching flags. |
+| ids, selected, ref, linked, residuals | Serialized pair lists, candidate links and residuals retained as strings. Use a safe literal parser for pair tuples and JSON for linked and residuals. |
+
+Momentum edges are 0.3, 0.5, 0.8, 1.1, 1.4, 1.8, 2.2, 3, 4, 5, 6. Bins 0 and 9 are guards. Main production has only truth bins 1–8. The file stores matched response summaries, not all mass candidates before cone selection.
+
+
+- **responses** contains 3,123,840 rows across 94 files, half injected and half control, from 391,520 distinct formal hosts. The original 36 branches are unchanged.
+- **pilot** has the same original fields with order in place of source. Keep its original ordering for paired resampling. Of 3,840 pilot injections only 3,072 central JC trials enter the plots. Controls and guards remain available for checks.
+- **weights** stores jetbin, ptbin, task, wf and wp. Join on run from the filename and the three bin/task keys. With N eligible hosts, h pilot hosts, n formal hosts and p the marginal task and bin assignment probability, wf = (N-h)/(np). The JC pooled weight wp = N/(np+h/10). For PC the pilot term in the denominator is zero. Use wp once. Do not multiply by w again.
+
+Example from the LFJet checkout in ROOT
+
+```cpp
+TChain t("responses");
+t.Add("analysis/out/embedding/inputs_20270101/responses_*.root");
+t.GetEntries("control==0");
+t.Draw("pt","control==0 && jetbin==4 && K && recobin>=1 && recobin<=8");
+```
+
+This counts probes. Use the weighted analysis for efficiencies.
+
+## Analysis and output
+
+prepare.py validates the three trees, pairs controls and injections and builds weighted sums in memory. calculate.py uses four jet intervals plus JC overflow and eight truth bins. It normalizes the charges separately before averaging. Parent acceptance is unity by generation. The short-flight stages are M/T, S/M and K8/S. Total efficiency is sum(wp Pshort K8)/sum(wp), assuming negligible selected long flights. No branching fraction is applied here. The efficiency ratio uses the kaon total divided by the mean of the two baryon totals.
+
+The 10,000 Poisson replicas use seed 20270101 and share run–segment multipliers. The statistical comparison combines the data and embedding relative errors in quadrature. The >20 jet interval lacks a reliable 1.8–2.2 GeV particle fit. The 288 contrasts against 5–7 GeV use a simultaneous 95% threshold from the maximum absolute centered standardized bootstrap fluctuation.
+
+- efficiencies.root contains efficiencies (40 cells, jetbin 0–4, ptbin 1–8, efficiencies and errors as fractions) and differences (288 rows).
+- plot.py reads these TTrees directly. jet_bins.root stores six canvases. JetPt.pdf combines pages 14–18. Each page and the supplemental contrast are available as PNG and vector PDF.
+- inputs.json records input checksums and sampling settings. code.sha256 identifies the analysis scripts.
+
+production_v2 contains separate production utilities. Historical scripts remain on the server under archive/embedding/legacy and are deliberately untracked. The out alias points to analysis/out/embedding. The cascade archive and other studies are independent.

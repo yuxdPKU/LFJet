@@ -1,8 +1,8 @@
-"""Rebuild jet-cone efficiencies and paired statistical errors from merged blocks."""
-import os, csv, gzip, collections, hashlib, json
+"""Rebuild jet-cone efficiencies and paired statistical errors from per-run ROOT trees."""
+import os, csv, uproot, prepare, collections, hashlib, json
 from pathlib import Path
 import numpy as np
-base = Path(os.environ['LF_BLOCKS'])
+base = Path(os.environ['LF_ROOTS'])
 fits = Path(os.environ['LF_FITS'])
 
 def digest(path):
@@ -11,12 +11,11 @@ def digest(path):
         for chunk in iter(lambda: source.read(1048576), b''):
             h.update(chunk)
     return h.hexdigest()
-inputs = {str(base): digest(base)}
+inputs = {}
 # Preserve the full block order, including PC rows, to reproduce paired draws.
 groups = collections.defaultdict(list)
 ids = {}
-with gzip.open(base, 'rt') as t:
-    for a in csv.DictReader(t):
+for a in prepare.blocks(base,inputs):
         h = ids.setdefault((a['run'], a['segment']), len(ids))
         if a['task'].endswith('_JC'):
             groups[int(a['j']), int(a['i']) - 1, ['KS_JC', 'L_JC', 'AL_JC'].index(a['task'])].append([h] + [float(a[k]) * float(a['wp']) for k in ('T', 'M', 'S', 'K8', 'PK8')])
@@ -71,25 +70,38 @@ V = Y[..., 0]
 B = Y[..., 1:]
 S = B.std(-1, ddof=1)
 er = S[-1] / V[-1]
-np.savez('points.npz', v=V, se=S, stat=np.stack([er, fit, np.hypot(er, fit)]))
+
 names = [a + '_' + b for a in ['A', 'pair', 'silicon', 'selection', 'total'] for b in ['KS', 'Bavg']] + ['ratio']
-with open('values.csv', 'w') as h:
-    w = csv.writer(h)
-    w.writerow(['jet', 'pt'] + [n + s for n in names for s in ('', '_se')] + ['emb_rel', 'fit_rel', 'stat_rel'])
-    for j in range(5):
+# The ROOT trees are the sole plotting inputs. CSVs are optional review exports.
+stat = np.stack([er, fit, np.hypot(er, fit)])
+data = dict(jetbin=np.repeat(np.arange(5,dtype='i4'),8), ptbin=np.tile(np.arange(1,9,dtype='i4'),5))
+for n,key in enumerate(names):
+    data[key]=V[n].ravel()
+    data[key+'_se']=S[n].ravel()
+for key,a in zip(['emb_rel','fit_rel','stat_rel'],stat):
+    data[key]=a.ravel()
+d = []
+for q in range(2, 11):
+    for j in range(1, 5):
         for i in range(8):
-            w.writerow([jets[j], pts[i]] + [a[q, j, i] for q in range(11) for a in [V, S]] + [er[j, i], fit[j, i], np.hypot(er[j, i], fit[j, i])])
-with open('differences.csv', 'w') as h:
-    w = csv.writer(h)
-    w.writerow(['quantity', 'jet1', 'jet2', 'pt', 'delta', 'paired_se', 'z', 'simultaneous95_threshold'])
-    d = []
-    for q in range(2, 11):
-        for j in range(1, 5):
-            for i in range(8):
-                z = Y[q, j, i] - Y[q, 0, i]
-                se = z[1:].std(ddof=1)
-                d.append(([names[q], jets[j], jets[0], pts[i], z[0], se, z[0] / se], (z[1:] - z[0]) / se))
-    thr = np.quantile(np.max(np.abs([t for _, t in d]), axis=0), 0.95)
-    print('thr', thr)
-    for row, _ in sorted(d, key=lambda z: -abs(z[0][-1])):
-        w.writerow(row + [thr])
+            z = Y[q, j, i] - Y[q, 0, i]
+            se = z[1:].std(ddof=1)
+            d.append(([names[q], jets[j], jets[0], pts[i], z[0], se, z[0] / se], (z[1:] - z[0]) / se))
+thr = np.quantile(np.max(np.abs([t for _, t in d]), axis=0), 0.95)
+print('thr', thr)
+contrasts=[row+[thr] for row,_ in sorted(d,key=lambda z:-abs(z[0][-1]))]
+fields=['quantity','jet1','jet2','pt','delta','paired_se','z','simultaneous95_threshold']
+with uproot.recreate('efficiencies.root', compression=uproot.ZSTD(6)) as f:
+    f.mktree('efficiencies',{k:x.dtype for k,x in data.items()}).extend(data)
+    f.mktree('differences',{k:'string' if i<4 else 'float64' for i,k in enumerate(fields)}).extend(
+        {k:list(v) if i<4 else np.array(v) for i,(k,v) in enumerate(zip(fields,zip(*contrasts)))})
+if os.environ.get('LF_EXPORT_CSV')=='1':
+    with open('values.csv','w') as h:
+        w=csv.writer(h)
+        w.writerow(['jet','pt']+list(data)[2:])
+        for k in range(40):
+            w.writerow([jets[k//8],pts[k%8]]+[data[name][k]for name in list(data)[2:]])
+    with open('differences.csv','w') as h:
+        w=csv.writer(h)
+        w.writerow(fields)
+        w.writerows(contrasts)

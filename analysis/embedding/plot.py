@@ -67,7 +67,8 @@ def ax(h, xx, yy, size=0.054, sz=0.046):
         a.SetLabelSize(sz)
         a.SetNdivisions(505)
         a.CenterTitle()
-d = np.load('points.npz')
+from prepare import results
+d, rows = results()
 v = d['v']
 se = d['se']
 stat = d['stat']
@@ -141,7 +142,7 @@ page('17_precision', [(11, 'Embedding  |  94 runs', 'Relative statistical error 
 ff.Close()
 import csv
 ff = R.TFile('jet_bins.root', 'UPDATE')
-rows = list(csv.DictReader(open('differences.csv')))
+
 c = canvas('contrast', 2900, 2040)
 txt(0.034, 0.962, '#it{#bf{sPHENIX}} Simulation Internal', 0.031)
 txt(0.97, 0.962, 'p+p, #sqrt{s} = 200 GeV    JC,  R = 0.4', 0.026, black, 32)
