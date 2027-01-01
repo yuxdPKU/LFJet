@@ -18,7 +18,7 @@ The main dataset is Run 3 p+p at √s = 200 GeV. The repository also includes da
 | Run 28 MC | Processed 20 million minimum-bias (MB) events and 10 million events per jet sample across four samples. | Jet8 serves as a cross-check. The original production and the later streaming tests use different settings. |
 | Run 29 MC | Completed a first round of merging, matching, efficiency studies, migration checks and closure with 10 million events each from MB, Jet10, Jet12 and Jet20. | The December 17 offline results belong to an earlier production. The current LFJet vertex selection has a different production identifier. |
 | Efficiency and purity | Studied track pairs, silicon matching, decay radii, final selection, comparisons with PPG-16 and candidate purity. | A few high-weight events dominate some low-jet-pₜ bins. Closure remains unresolved in some bins. |
-| Tracking embedding | Identified Run 79516 as a reference and defined a first test using real jet events. | End-to-end validation is pending. This repository does not yet include a runnable embedding workflow. |
+| Tracking embedding | [Jet-cone efficiency and precision plots](analysis/embedding/README.md) are reproducible from merged records and data fits. | Run `bash analysis/embedding/run.sh`. Outputs go to `analysis/out/embedding/`. |
 
 **Check the production identifier before combining files.** The [Run 29 production metadata](MC/pp_sim_run29_condor/code.json) records digest `59b481c9` (prefix). Earlier campaigns also used `full_40000`. Compare the full digests, input lists and vertex definitions before using the [Run 29 controller](analysis/run29/control.py).
 
