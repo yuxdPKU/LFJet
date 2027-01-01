@@ -212,11 +212,9 @@ class Coordinator:
    self.owner[k]=n;load[n]+=1
    send[n].append([k,self.tries[k]])
   for k,n in move.items():assign(k,n)
-  since=now-self.start
-  amax=320 if since<900 else 540 if since<1800 else 860
-  # Pin total admitted work to 2,000 across the four schedds. B gets first access.
-  for typ,cap,wave in [('B',2000,240),('H',94,48),('A',amax,60)]:
-   n=min(cap-sum(x.startswith(typ) for x in self.owner),2000-len(self.owner),wave,len(self.queue[typ]))
+  # Pace submissions per tick. Condor controls concurrency, regardless of jobs in flight.
+  for typ,wave in [('B',240),('H',48),('A',60)]:
+   n=min(wave,len(self.queue[typ]))
    for _ in range(n):
     k=self.queue[typ].popleft()
     target=min(nodes,key=lambda x:load[x]+min(300,delay[x]/30))
