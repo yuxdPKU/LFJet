@@ -1,0 +1,9 @@
+# JC direct Xi v1 after prompt-only unfolding
+
+Use JC_Xi_v1.root or JC_Xi_v1.csv for the corrected points. The adjacent ratios.csv and momentum.root are unchanged pre-subtraction replays. The original reference remains analysis/out/embedding/momentum_20270101. To reproduce from LFJet run bash analysis/embedding/run_xi_v1.sh with an unused LF_XI_OUTPUT path.
+
+The frozen release is analysis/out/feed_down/releases/XiFeedDown_v1. SHA256SUMS must pass before use. Read both/hC in truth daughter momentum and jet bins. Check the axes and the diagonal of covariance/cells_C_joint against cells.csv. Require identical nominal fits and response tables before use.
+
+Solve first using the prompt-only 8 by 8 response on the inclusive fitted spectrum. Multiply the combined baryon yield once by C in each of 32 true particle cells. This diagonal approximation retains UE, removes direct Xi only, and does not address Omega. Leave kaons unchanged. Sum corrected yields across jets before taking B/(2K). The last eight rows are derived sums for 5–20. No >20, inclusive >5 or PC result is corrected. Never apply to already subtracted spectra or to a joint prompt-plus-secondary response.
+
+Order is jet-major (5–7, 7–10, 10–15, 15–20, derived 5–20), then eight particle bins. The factor in the last eight rows is an effective yield-weighted ratio. The 40 by 40 conditional covariance matrices preserve correlations across jet slices and their sum. stat_given_C propagates the original fit and prompt contributions with C fixed. C_given_yields uses the joint 32-cell C covariance with nominal yields fixed. These components share inputs and must not be added in quadrature. No joint C and prompt/data cross-covariance was supplied. The original fit approximations and 110/94 coverage difference remain. Low-momentum closure, long-flight and nonpointing response, source-dependent momentum migration and jet-axis transfer remain open. This is not a full cascade-response inversion.

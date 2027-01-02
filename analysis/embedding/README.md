@@ -83,6 +83,18 @@ production_v2 contains separate production utilities. Historical scripts remain 
 
 ## Particle momentum correction
 
-After running the efficiency workflow with its default output directory, use `bash analysis/embedding/run_momentum.sh` from the LFJet checkout. See [matrix conventions and limitations](MOMENTUM.md). Keep the eight-bin full response for JC. Its column sums already include the efficiency. The current result is before secondary subtraction.
+After running the efficiency workflow with its default output directory, use `bash analysis/embedding/run_momentum.sh` from the LFJet checkout. See [matrix conventions and limitations](MOMENTUM.md). Keep the eight-bin full response for JC. Its column sums already include the efficiency. This baseline precedes secondary subtraction. The next step applies the direct Xi correction.
 
 [High-side feed-in](upper_guard/README.md) is a separate systematic study. The formal truth bins stop at 5 GeV/c. The three-tree inputs also retain exploratory pilot probes above 5. They are too sparse to determine the inward response alone. Keep the signed sensitivity variations outside the nominal solve. Neither the observed shift nor its conditional spread is a finalized systematic uncertainty.
+
+## Direct Xi correction and momentum comparison
+
+Run `bash analysis/embedding/run_xi_v1.sh` from the LFJet checkout after the pre-subtraction step. The default reference is `analysis/out/embedding/momentum_20270101`. For another matching snapshot, set LF_MOMENTUM to its absolute path and use the corresponding LF_FITS. Set LF_XI_OUTPUT to a fresh absolute directory for a replay. Example:
+
+```bash
+LF_XI_OUTPUT="$PWD/analysis/out/embedding/xi_replay_01" bash analysis/embedding/run_xi_v1.sh
+```
+
+The wrapper verifies the frozen XiFeedDown_v1 release and replays the prompt-only solve using the saved response draws. It requires identical baseline yield and response tables. See [the v1 prescription](XI_V1.md) for the diagonal approximation, residual assumptions and conditional covariances. Keep the original momentum results unchanged.
+
+In the Xi output, JC_momentum.png and JC_momentum.pdf show raw, efficiency and branching corrected, unfolded and branching corrected, and direct-Xi-corrected ratios. For each species the efficiency-only and unfolded calculations are alternatives applied to fitted yields. Apply both/hC exactly once to the combined baryon yield after the prompt-only solve. Kaons are unchanged. Form inclusive (5,20] from the four sums of corrected yields, excluding jets above 20. Retain UE. Only three series are shown for >20. No factor is extrapolated to PC. Offsets within a bin are for visibility. Bars are statistical with C held fixed. Read C_given_yields separately from JC_Xi_v1.root or JC_Xi_v1.csv. Do not add it in quadrature without cross-covariance. Momentum.pdf also includes the original conditional migration matrices.

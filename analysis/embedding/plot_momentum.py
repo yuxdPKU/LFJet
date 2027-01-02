@@ -1,6 +1,6 @@
 """Plot the central JC ratios and the conditional migration matrices."""
 from pathlib import Path
-import csv,array,math
+import csv,array,math,sys
 import ROOT as R
 R.gROOT.SetBatch(True)
 if R.gStyle.GetName()!='sPHENIX':
@@ -9,8 +9,17 @@ if R.gStyle.GetName()!='sPHENIX':
 R.gStyle.SetOptStat(0);R.gStyle.SetOptTitle(0);R.gStyle.SetEndErrorSize(2)
 def rows(n):return [a for a in csv.DictReader(open(n+'.csv'))if a['cone']=='in_jet']
 data=rows('ratios');ms=rows('responses')
-jets=['gt5','5_7','7_10','10_15','15_20','gt20']
-labels=['> 5','5#minus7','7#minus10','10#minus15','15#minus20','> 20']
+with_xi = '--xi-v1' in sys.argv
+xi = {}
+if with_xi:
+    with open('JC_Xi_v1.csv') as stream:
+        for a in csv.DictReader(stream):
+            key = a['jet'], float(a['lo']), float(a['hi'])
+            assert key not in xi
+            xi[key] = a
+    assert len(xi) == 40
+jets=['5_20' if with_xi else 'gt5','5_7','7_10','10_15','15_20','gt20']
+labels=['5#minus20' if with_xi else '> 5','5#minus7','7#minus10','10#minus15','15#minus20','> 20']
 def col(c):return R.TColor.GetColor(c)
 ink=col('#12283B');red=col('#A30C30');blue=col('#155E99');teal=col('#007568')
 def text(x,y,t,size,al=12,font=42):
@@ -27,26 +36,54 @@ def pad(c,n,i):
     return p
 keep=[]
 c=canvas('JC_momentum')
-text(.033,.91,'Before #Xi subtraction   |   UE retained   |   Statistical errors',.022)
+series = [('raw',ink,25,'Raw'),('eff',blue,24,'Efficiency + BR'),
+          ('unfold',teal,22,'Unfolded + BR')]
+if with_xi:
+    series.append(('xi',red,20,'Unfolded + BR + #Xi correction'))
+    text(.032,.912,'UE retained   |   Statistical errors with #Xi factor fixed',.021)
+else:
+    text(.032,.912,'Before #Xi subtraction   |   UE retained   |   Statistical errors',.021)
+used=set()
 for i,j in enumerate(jets):
     p=pad(c,'jc',i)
-    h=p.DrawFrame(.465,-1.4 if i==5 else -.16,5.04,1.56 if i==5 else 1.15)
+    h=p.DrawFrame(.445,-1.4 if i==5 else -.16,5.06,1.56 if i==5 else 1.15)
     keep.append(h)
     for ax,title in [(h.GetXaxis(),'#it{p}_{T}^{V^{0}} [GeV]'),(h.GetYaxis(),'(#Lambda + #bar{#Lambda}) / (2K^{0}_{S})')]:
         ax.SetTitle(title);ax.CenterTitle();ax.SetLabelSize(.041);ax.SetTitleSize(.049);ax.SetTitleOffset(1.28);ax.SetNdivisions(505)
-    text(.16,.957,'#it{p}_{T}^{jet} '+labels[i]+' GeV'+('   (sum of yields)' if i==0 else '   (weak fit)' if i==5 else ''),.048,12,62)
-    d=[a for a in data if a['jet']==j]
-    if i==0:
-        c.cd();leg=R.TLegend(.49,.883,.98,.938);leg.SetNColumns(3);leg.SetFillStyle(0);leg.SetLineWidth(0);leg.SetTextSize(.023);leg.SetMargin(.18);p.cd()
-    for t,(key,color,m,title) in enumerate([('raw',ink,25,'Raw'),('eff',blue,24,'Efficiency + BR'),('unfold',red,20,'Unfolded + BR')]):
+    title=('#it{p}_{T}^{jet} '+labels[i]+' GeV')
+    if i==0: title+='   (inclusive)'
+    if i==5: title+='   (weak fit, no #Xi correction)' if with_xi else '   (weak fit)'
+    text(.16,.957,title,.046,12,62)
+    d=sorted([a for a in data if a['jet']==j],key=lambda a:float(a['lo']))
+    assert len(d)==8
+    if with_xi and j!='gt20':
+        for a in d:
+            k=j,float(a['lo']),float(a['hi'])
+            v=xi[k]
+            assert math.isclose(float(v['before']),float(a['unfold']),rel_tol=1e-10)
+            assert math.isclose(float(v['K']),float(a['Kshort_unfold']),rel_tol=1e-10)
+            assert math.isclose(float(v['after']),float(v['B_after'])/(2*float(v['K'])),rel_tol=1e-10)
+            a['xi'],a['xi_se']=v['after'],v['stat_given_C']
+            used.add(k)
+    active=series[:3] if j=='gt20' else series
+    for t,(key,color,m,title) in enumerate(active):
         g=R.TGraphErrors()
         for l,a in enumerate(d):
-            g.SetPoint(l,(float(a['lo'])+float(a['hi']))/2+.047*(t-1),float(a[key]))
+            lo,hi=float(a['lo']),float(a['hi'])
+            offset=min(.072,(hi-lo)*.205)*(t-(len(active)-1)/2)
+            g.SetPoint(l,(lo+hi)/2+offset,float(a[key]))
             g.SetPointError(l,0,float(a[key+'_se']))
         g.SetMarkerStyle(m);g.SetMarkerColor(color);g.SetLineColor(color);g.SetLineWidth(1);g.SetMarkerSize(1.95);g.Draw('P SAME');keep.append(g)
-        if i==0:leg.AddEntry(g,title,'p')
+        if i==0:
+            c.cd()
+            pos=[.465,.55,.679,.805] if with_xi else [.52,.64,.82]
+            x=pos[t]
+            leg=R.TLegend(x,.886,x+.14,.938)
+            leg.SetBorderSize(0);leg.SetFillStyle(0);leg.SetTextSize(.021);leg.SetMargin(.16)
+            leg.AddEntry(g,title,'p');leg.Draw();keep.append(leg);p.cd()
     p.RedrawAxis()
-c.cd();leg.Draw();c.Print('JC_momentum.pdf');c.Print('JC_momentum.png');c.Close()
+assert used==set(xi)
+c.cd();c.Modified();c.Update();c.Print('JC_momentum.pdf');c.Print('JC_momentum.png');c.Close()
 R.gStyle.SetPalette(R.kBird);R.gStyle.SetPaintTextFormat('.1f')
 for sp,title in [('Kshort','K^{0}_{S}'),('LambdaSum','#Lambda and #bar{#Lambda} average')]:
     keep=[];c=canvas(sp)
